@@ -8,18 +8,18 @@ import streamlit as st
 
 _EDITORIAL_CSS = """
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Source+Serif+4:opsz,wght@8..60,500;8..60,600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Source+Serif+4:opsz,wght@8..60,500;8..60,600&display=swap');
 
 :root {
-  --bg: #F8F7F4;
+  --bg: #F3F5F7;
   --surface: #FFFFFF;
-  --surface-muted: #F1EFE9;
-  --border: #E5E2DA;
-  --border-strong: #CFCAC0;
-  --ink: #18181B;
-  --ink-muted: #5C5A54;
-  --accent: #1E3A5F;
-  --accent-hover: #162C49;
+  --surface-muted: #EAEEF2;
+  --border: #DDE2E8;
+  --border-strong: #C5CCD6;
+  --ink: #0E1A2B;
+  --ink-muted: #566273;
+  --accent: #0F766E;
+  --accent-hover: #0B5E58;
 }
 
 @keyframes fadeSlideUp {
@@ -28,9 +28,9 @@ _EDITORIAL_CSS = """
 }
 
 @keyframes pulseRing {
-  0% { box-shadow: 0 0 0 0 rgba(30, 58, 95, 0.35); }
-  70% { box-shadow: 0 0 0 6px rgba(30, 58, 95, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(30, 58, 95, 0); }
+  0% { box-shadow: 0 0 0 0 rgba(15, 118, 110, 0.35); }
+  70% { box-shadow: 0 0 0 6px rgba(15, 118, 110, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(15, 118, 110, 0); }
 }
 
 @keyframes shimmerFlow {
@@ -63,7 +63,7 @@ html, body, [class*="css"] {
 }
 
 [data-testid="stSidebar"] {
-  background-color: #F2F0EA;
+  background-color: #EAEEF2;
   border-right: 1px solid var(--border);
 }
 
@@ -206,7 +206,7 @@ html, body, [class*="css"] {
 }
 [data-testid="stTextInput"] input:focus {
   border-color: var(--accent);
-  box-shadow: 0 0 0 2px rgba(30, 58, 95, 0.12);
+  box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.12);
 }
 
 .stButton > button[kind="primary"] {
@@ -224,9 +224,9 @@ html, body, [class*="css"] {
   transform: translateY(-1px);
 }
 .stButton > button[kind="primary"]:disabled {
-  background-color: #D7D4CC;
-  border-color: #D7D4CC;
-  color: #7D7A72;
+  background-color: #D5DAE0;
+  border-color: #D5DAE0;
+  color: #7B8794;
   transform: none;
 }
 
@@ -329,7 +329,7 @@ html, body, [class*="css"] {
   font-size: 0.74rem;
   font-weight: 500;
   color: var(--accent);
-  background: #EDF2F7;
+  background: #E6F4F2;
   padding: 0.12rem 0.45rem;
   border-radius: 4px;
 }
@@ -413,6 +413,236 @@ html, body, [class*="css"] {
   color: var(--ink-muted);
   margin: 1rem 0 0.5rem 0;
 }
+
+/* ===================== v2 katmanı: koyu hero + canlı ajan ağı ===================== */
+:root {
+  --bg: #F3F5F7;
+  --surface-muted: #EAEEF2;
+  --border: #DDE2E8;
+  --border-strong: #C5CCD6;
+  --ink: #0E1A2B;
+  --ink-muted: #566273;
+  --accent: #0F766E;
+  --accent-hover: #0B5E58;
+  --signal: #F5B93A;
+  --mint: #2DD4BF;
+}
+
+@keyframes drift {
+  0%, 100% { background-position: 0% 0%, 100% 100%, 50% 50%; }
+  50% { background-position: 35% 25%, 65% 75%, 50% 50%; }
+}
+@keyframes orbit { to { transform: rotate(360deg); } }
+@keyframes breathe {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(245,185,58,.45), 0 0 22px rgba(245,185,58,.22); }
+  50% { box-shadow: 0 0 0 10px rgba(245,185,58,0), 0 0 34px rgba(245,185,58,.38); }
+}
+@keyframes travel {
+  0% { left: -6px; opacity: 0; }
+  15%, 85% { opacity: 1; }
+  100% { left: calc(100% - 2px); opacity: 0; }
+}
+@keyframes travelV {
+  0% { top: -6px; opacity: 0; }
+  15%, 85% { opacity: 1; }
+  100% { top: calc(100% - 2px); opacity: 0; }
+}
+@keyframes pop { 0% { transform: scale(0); } 70% { transform: scale(1.25); } 100% { transform: scale(1); } }
+@keyframes blink { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
+
+html, body, [class*="css"] { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, sans-serif; }
+.editorial-title, .viz-title { font-family: 'Bricolage Grotesque', 'IBM Plex Sans', sans-serif; }
+
+/* Hero */
+.hero {
+  position: relative;
+  overflow: hidden;
+  border-radius: 16px;
+  padding: 1.9rem 2rem 1.6rem;
+  margin-bottom: 1.4rem;
+  color: #E8EEF6;
+  background:
+    radial-gradient(60% 90% at 10% 0%, rgba(45,212,191,.24), transparent 60%),
+    radial-gradient(50% 80% at 95% 100%, rgba(245,185,58,.16), transparent 60%),
+    linear-gradient(135deg, #0E1A2B, #14273F);
+  background-size: 150% 150%, 150% 150%, 100% 100%;
+  animation: drift 22s ease-in-out infinite;
+}
+.hero .editorial-kicker {
+  color: #8FB3D9;
+  text-transform: none;
+  letter-spacing: .02em;
+}
+.hero .editorial-title {
+  color: #FFFFFF;
+  font-weight: 700;
+  font-size: 2.45rem;
+  letter-spacing: -.028em;
+  line-height: 1.1;
+}
+.hero .editorial-subtitle { color: #B7C5D8; max-width: 62ch; margin-bottom: 1.1rem; }
+.hero .status-row { margin-bottom: 0; }
+.hero .status-pill {
+  background: rgba(255,255,255,.08);
+  border-color: rgba(255,255,255,.18);
+  color: #E8EEF6;
+}
+.hero .status-pill:hover { border-color: rgba(255,255,255,.4); }
+.hero .status-dot.online { background-color: var(--mint); }
+
+/* Canlı ajan ağı (stepper) */
+.net {
+  background: linear-gradient(160deg, #0E1A2B, #122238);
+  border-radius: 14px;
+  padding: 1.1rem 1.25rem 1.3rem;
+  margin: .9rem 0 .8rem;
+  color: #E8EEF6;
+}
+.net-bar {
+  height: 3px;
+  background: rgba(255,255,255,.1);
+  border-radius: 99px;
+  overflow: hidden;
+  margin-bottom: .95rem;
+}
+.net-bar > span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--mint), var(--signal));
+  border-radius: 99px;
+  transition: width .8s cubic-bezier(.22, 1, .36, 1);
+}
+.net-headline {
+  font-family: 'Bricolage Grotesque', 'IBM Plex Sans', sans-serif;
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: #FFFFFF;
+  margin-bottom: 1rem;
+}
+.net-headline small {
+  display: block;
+  font-family: 'IBM Plex Sans', sans-serif;
+  font-weight: 400;
+  font-size: .8rem;
+  color: #9FB2C9;
+  margin-top: .15rem;
+}
+.net-track {
+  display: grid;
+  grid-template-columns: 1fr 44px 1fr 44px 1fr 44px 1fr;
+  align-items: start;
+}
+.net-node { text-align: center; min-width: 0; }
+.net-orb {
+  position: relative;
+  width: 54px; height: 54px;
+  margin: 0 auto .55rem;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #16263B;
+  border: 1px solid rgba(255,255,255,.14);
+  color: #7C90A8;
+  transition: background .4s ease, color .4s ease, border-color .4s ease;
+}
+.net-orb svg {
+  width: 24px; height: 24px;
+  stroke: currentColor; fill: none;
+  stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+}
+.net-node.running .net-orb {
+  color: var(--signal);
+  border-color: var(--signal);
+  animation: breathe 2s ease-in-out infinite;
+}
+.net-node.running .net-orb::before {
+  content: "";
+  position: absolute; inset: -6px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  border-top-color: var(--signal);
+  border-right-color: rgba(245,185,58,.35);
+  animation: orbit 1.3s linear infinite;
+}
+.net-node.done .net-orb { color: #0E1A2B; background: var(--mint); border-color: var(--mint); }
+.net-node.done .net-orb::after,
+.net-node.error .net-orb::after {
+  position: absolute; right: -4px; bottom: -4px;
+  width: 18px; height: 18px;
+  border-radius: 50%;
+  background: #FFFFFF;
+  font-size: 11px; font-weight: 700;
+  display: grid; place-items: center;
+  animation: pop .35s ease-out;
+}
+.net-node.done .net-orb::after { content: "✓"; color: var(--accent); }
+.net-node.error .net-orb { color: #FFFFFF; background: #DC2626; border-color: #DC2626; }
+.net-node.error .net-orb::after { content: "!"; color: #DC2626; }
+.net-name { font-weight: 600; font-size: .9rem; color: #FFFFFF; }
+.net-role { font-size: .75rem; color: #8FA3BA; margin-top: .1rem; }
+.net-state {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: .72rem;
+  margin-top: .4rem;
+  color: #8FA3BA;
+}
+.net-node.running .net-state { color: var(--signal); }
+.net-node.done .net-state { color: var(--mint); }
+.net-node.error .net-state { color: #FCA5A5; }
+.dots i {
+  display: inline-block;
+  width: 3px; height: 3px;
+  border-radius: 50%;
+  background: currentColor;
+  margin-left: 3px;
+  animation: blink 1.2s infinite;
+}
+.dots i:nth-child(2) { animation-delay: .2s; }
+.dots i:nth-child(3) { animation-delay: .4s; }
+
+.net-link {
+  position: relative;
+  height: 2px;
+  margin-top: 26px;
+  background: repeating-linear-gradient(90deg, rgba(255,255,255,.2) 0 4px, transparent 4px 8px);
+}
+.net-link.done { background: var(--mint); }
+.net-link.active { background: rgba(245,185,58,.35); }
+.net-link.active::after {
+  content: "";
+  position: absolute; top: -3px;
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  background: var(--signal);
+  box-shadow: 0 0 10px var(--signal);
+  animation: travel 1.1s ease-in-out infinite;
+}
+
+@media (max-width: 640px) {
+  .hero { padding: 1.4rem 1.2rem; }
+  .hero .editorial-title { font-size: 1.8rem; }
+  .net-track { grid-template-columns: 1fr; }
+  .net-link {
+    width: 2px; height: 26px;
+    margin: .3rem auto;
+    background: repeating-linear-gradient(180deg, rgba(255,255,255,.2) 0 4px, transparent 4px 8px);
+  }
+  .net-link.done { background: var(--mint); }
+  .net-link.active { background: rgba(245,185,58,.35); }
+  .net-link.active::after { top: 0; left: -3px; animation: travelV 1.1s ease-in-out infinite; }
+}
+
+/* Sakinleştirme: her karta animasyon/hover-zıplama yok; hareket sadece anlam taşıyan yerde */
+.source-card, .viz-card { animation: none; }
+.source-card:hover { transform: none; border-color: var(--accent); }
+.meta-strip { border-left: 3px solid var(--accent); }
+[data-baseweb="tab-highlight"] { background-color: var(--accent) !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  .hero, .net-orb, .net-orb::before, .net-orb::after, .net-link::after,
+  .dots i, .bar-fill, .flow-svg-line { animation: none !important; }
+  .net-bar > span { transition: none; }
+}
 </style>
 """
 
@@ -450,39 +680,80 @@ def render_header(
 
     pills_html = f'<div class="status-row">{"".join(pills)}</div>' if pills else ""
     st.markdown(
+        f'<div class="hero">'
         f'<div class="editorial-kicker">{escape(kicker)}</div>'
         f'<h1 class="editorial-title">{escape(title)}</h1>'
         f'<p class="editorial-subtitle">{escape(subtitle)}</p>'
-        f'{pills_html}',
+        f'{pills_html}'
+        f'</div>',
         unsafe_allow_html=True,
     )
+
+
+_NODE_ICONS = {
+    "planner": '<path d="M4 6h10M4 12h16M4 18h8"/><circle cx="19" cy="6" r="1.3"/>',
+    "researcher": '<circle cx="11" cy="11" r="6"/><path d="M16 16l5 5"/>',
+    "analyst": '<path d="M5 20V10M12 20V4M19 20v-7"/>',
+    "writer": '<path d="M4 20l1-4L16 5l3 3L8 19l-4 1z"/><path d="M14 7l3 3"/>',
+}
 
 
 def render_pipeline_stepper(
     statuses: dict[str, str],
     timings: dict[str, float] | None = None,
 ) -> str:
-    """Return animated HTML for the 4-stage live agent stepper."""
-    state_labels = {
-        "pending": "Bekliyor",
-        "running": "Çalışıyor",
-        "done": "Tamam",
-        "error": "Hata",
-    }
-    cards = []
-    for key, title, role in _STEP_META:
-        state = statuses.get(key, "pending")
-        label = state_labels.get(state, state)
+    """Return animated HTML for the live 4-agent network (dark panel)."""
+    state_labels = {"pending": "Bekliyor", "running": "Çalışıyor", "done": "Tamam", "error": "Hata"}
+    keys = [k for k, _, _ in _STEP_META]
+    states = [statuses.get(k, "pending") for k in keys]
+    done_n = states.count("done")
+    running_n = states.count("running")
+    progress = (done_n + 0.5 * running_n) / len(keys) * 100
+
+    if "error" in states:
+        headline, sub = "Bir aşamada hata oluştu", "Ayrıntı için durum kutusuna bak."
+    elif done_n == len(keys):
+        total = sum((timings or {}).values())
+        headline = "Rapor hazır"
+        sub = "4 ajan görevini tamamladı" + (f" · toplam {total:.1f} sn" if total else "")
+    elif running_n:
+        idx = states.index("running")
+        headline = f"{_STEP_META[idx][1].split('. ', 1)[-1]} çalışıyor"
+        sub = _STEP_META[idx][2]
+    else:
+        headline, sub = "Ekip hazırlanıyor", "Ajanlar sırayla çalışacak."
+
+    parts = []
+    for i, (key, title, role) in enumerate(_STEP_META):
+        state = states[i]
+        label = escape(state_labels.get(state, state))
         if state == "done" and timings and key in timings:
             label = f"{timings[key]:.1f} sn"
-        cards.append(
-            f'<div class="pipe-step {escape(state)}">'
-            f'<div class="pipe-head"><span>{escape(title)}</span>'
-            f'<span class="pipe-badge"><span class="pipe-dot"></span>{escape(label)}</span></div>'
-            f'<div class="pipe-role">{escape(role)}</div>'
+        dots = '<span class="dots"><i></i><i></i><i></i></span>' if state == "running" else ""
+        parts.append(
+            f'<div class="net-node {escape(state)}">'
+            f'<div class="net-orb"><svg viewBox="0 0 24 24" aria-hidden="true">{_NODE_ICONS[key]}</svg></div>'
+            f'<div class="net-name">{escape(title.split(". ", 1)[-1])}</div>'
+            f'<div class="net-role">{escape(role)}</div>'
+            f'<div class="net-state">{label}{dots}</div>'
             f'</div>'
         )
-    return f'<div class="pipeline-wrap"><div class="pipeline-grid">{"".join(cards)}</div></div>'
+        if i < len(keys) - 1:
+            if states[i] == "done" and states[i + 1] == "done":
+                link = "done"
+            elif states[i] == "done" and states[i + 1] == "running":
+                link = "active"
+            else:
+                link = ""
+            parts.append(f'<div class="net-link {link}"></div>')
+
+    return (
+        '<div class="net">'
+        f'<div class="net-bar"><span style="width:{progress:.0f}%"></span></div>'
+        f'<div class="net-headline">{escape(headline)}<small>{escape(sub)}</small></div>'
+        f'<div class="net-track">{"".join(parts)}</div>'
+        '</div>'
+    )
 
 
 def render_metadata_bar(
@@ -580,25 +851,25 @@ def render_visual_analytics(
         '<div class="viz-title">Çok Ajanlı Veri Akışı</div>'
         '<p class="viz-sub">Ajanlar arasındaki görev aktarımı ve üretilen çıktı yoğunluğu</p>'
         '<svg viewBox="0 0 820 118" width="100%" xmlns="http://www.w3.org/2000/svg">'
-        '<line x1="170" y1="54" x2="215" y2="54" stroke="#1E3A5F" stroke-width="2" class="flow-svg-line"/>'
-        '<line x1="375" y1="54" x2="420" y2="54" stroke="#1E3A5F" stroke-width="2" class="flow-svg-line"/>'
-        '<line x1="580" y1="54" x2="625" y2="54" stroke="#1E3A5F" stroke-width="2" class="flow-svg-line"/>'
-        '<rect x="10" y="16" width="160" height="76" rx="10" fill="#F8F7F4" stroke="#CFCAC0" stroke-width="1.2"/>'
-        '<text x="24" y="40" font-size="13" font-weight="600" fill="#18181B" font-family="Inter, sans-serif">1. Planner</text>'
-        f'<text x="24" y="60" font-size="11" fill="#5C5A54" font-family="JetBrains Mono, monospace">{plan_lines or 3} alt soru</text>'
-        f'<text x="24" y="78" font-size="11" fill="#1E3A5F" font-family="JetBrains Mono, monospace">{escape(_time_txt("planner"))}</text>'
-        '<rect x="215" y="16" width="160" height="76" rx="10" fill="#F8F7F4" stroke="#CFCAC0" stroke-width="1.2"/>'
-        '<text x="229" y="40" font-size="13" font-weight="600" fill="#18181B" font-family="Inter, sans-serif">2. Researcher</text>'
-        f'<text x="229" y="60" font-size="11" fill="#5C5A54" font-family="JetBrains Mono, monospace">{len(sources)} kaynak · {facts_words} kel.</text>'
-        f'<text x="229" y="78" font-size="11" fill="#1E3A5F" font-family="JetBrains Mono, monospace">{escape(_time_txt("researcher"))}</text>'
-        '<rect x="420" y="16" width="160" height="76" rx="10" fill="#F8F7F4" stroke="#CFCAC0" stroke-width="1.2"/>'
-        '<text x="434" y="40" font-size="13" font-weight="600" fill="#18181B" font-family="Inter, sans-serif">3. Analyst</text>'
-        f'<text x="434" y="60" font-size="11" fill="#5C5A54" font-family="JetBrains Mono, monospace">{analysis_words} kelime analiz</text>'
-        f'<text x="434" y="78" font-size="11" fill="#1E3A5F" font-family="JetBrains Mono, monospace">{escape(_time_txt("analyst"))}</text>'
-        '<rect x="625" y="16" width="180" height="76" rx="10" fill="#EDF2F7" stroke="#1E3A5F" stroke-width="1.4"/>'
-        '<text x="639" y="40" font-size="13" font-weight="600" fill="#18181B" font-family="Inter, sans-serif">4. Writer</text>'
-        f'<text x="639" y="60" font-size="11" fill="#5C5A54" font-family="JetBrains Mono, monospace">{report_words} kelime rapor</text>'
-        f'<text x="639" y="78" font-size="11" fill="#1E3A5F" font-family="JetBrains Mono, monospace">{escape(_time_txt("writer"))}</text>'
+        '<line x1="170" y1="54" x2="215" y2="54" stroke="#0F766E" stroke-width="2" class="flow-svg-line"/>'
+        '<line x1="375" y1="54" x2="420" y2="54" stroke="#0F766E" stroke-width="2" class="flow-svg-line"/>'
+        '<line x1="580" y1="54" x2="625" y2="54" stroke="#0F766E" stroke-width="2" class="flow-svg-line"/>'
+        '<rect x="10" y="16" width="160" height="76" rx="10" fill="#F3F5F7" stroke="#C5CCD6" stroke-width="1.2"/>'
+        '<text x="24" y="40" font-size="13" font-weight="600" fill="#0E1A2B" font-family="IBM Plex Sans, sans-serif">1. Planner</text>'
+        f'<text x="24" y="60" font-size="11" fill="#566273" font-family="JetBrains Mono, monospace">{plan_lines or 3} alt soru</text>'
+        f'<text x="24" y="78" font-size="11" fill="#0F766E" font-family="JetBrains Mono, monospace">{escape(_time_txt("planner"))}</text>'
+        '<rect x="215" y="16" width="160" height="76" rx="10" fill="#F3F5F7" stroke="#C5CCD6" stroke-width="1.2"/>'
+        '<text x="229" y="40" font-size="13" font-weight="600" fill="#0E1A2B" font-family="IBM Plex Sans, sans-serif">2. Researcher</text>'
+        f'<text x="229" y="60" font-size="11" fill="#566273" font-family="JetBrains Mono, monospace">{len(sources)} kaynak · {facts_words} kel.</text>'
+        f'<text x="229" y="78" font-size="11" fill="#0F766E" font-family="JetBrains Mono, monospace">{escape(_time_txt("researcher"))}</text>'
+        '<rect x="420" y="16" width="160" height="76" rx="10" fill="#F3F5F7" stroke="#C5CCD6" stroke-width="1.2"/>'
+        '<text x="434" y="40" font-size="13" font-weight="600" fill="#0E1A2B" font-family="IBM Plex Sans, sans-serif">3. Analyst</text>'
+        f'<text x="434" y="60" font-size="11" fill="#566273" font-family="JetBrains Mono, monospace">{analysis_words} kelime analiz</text>'
+        f'<text x="434" y="78" font-size="11" fill="#0F766E" font-family="JetBrains Mono, monospace">{escape(_time_txt("analyst"))}</text>'
+        '<rect x="625" y="16" width="180" height="76" rx="10" fill="#E6F4F2" stroke="#0F766E" stroke-width="1.4"/>'
+        '<text x="639" y="40" font-size="13" font-weight="600" fill="#0E1A2B" font-family="IBM Plex Sans, sans-serif">4. Writer</text>'
+        f'<text x="639" y="60" font-size="11" fill="#566273" font-family="JetBrains Mono, monospace">{report_words} kelime rapor</text>'
+        f'<text x="639" y="78" font-size="11" fill="#0F766E" font-family="JetBrains Mono, monospace">{escape(_time_txt("writer"))}</text>'
         '</svg>'
         '</div>'
     )
@@ -608,7 +879,7 @@ def render_visual_analytics(
 
     with col_left:
         stage_defs = (
-            ("planner", "Planner", "#1E3A5F"),
+            ("planner", "Planner", "#0F766E"),
             ("search", "Web Arama", "#335C81"),
             ("researcher", "Researcher", "#2B6CB0"),
             ("analyst", "Analyst", "#4A5568"),
@@ -616,7 +887,7 @@ def render_visual_analytics(
         )
         present = [(lbl, timings[k], clr) for k, lbl, clr in stage_defs if k in timings]
         if not present and timings:
-            present = [(k.capitalize(), v, "#1E3A5F") for k, v in timings.items()]
+            present = [(k.capitalize(), v, "#0F766E") for k, v in timings.items()]
         total_t = sum(v for _, v, _ in present) or 1.0
 
         bars_html = []
@@ -652,7 +923,7 @@ def render_visual_analytics(
             cnt = counts[idx - 1]
             domain = urlparse(item.get("href") or "").netloc.removeprefix("www.") or "web"
             pct = (cnt / max_c) * 100.0 if cnt > 0 else 0.0
-            color = "#1E3A5F" if cnt > 0 else "#CBD5E1"
+            color = "#0F766E" if cnt > 0 else "#CBD5E1"
             cite_rows.append(
                 f'<div class="bar-row">'
                 f'<div class="bar-meta"><span class="bar-label">[{idx}] {escape(domain)}</span>'

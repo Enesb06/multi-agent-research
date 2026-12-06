@@ -28,6 +28,13 @@ st.set_page_config(
 )
 apply_editorial_theme()
 
+
+@st.cache_data(show_spinner=False, max_entries=16)
+def _pdf_bytes(topic: str, markdown: str, language: str) -> bytes:
+    """PDF yalnızca içerik değişince yeniden üretilir (Streamlit her etkileşimde scripti baştan çalıştırır)."""
+    return make_pdf(topic, markdown, language)
+
+
 SUGGESTIONS = [
     "Türkiye'de yazılım mühendisliği iş imkanları 2026",
     "Yapay zekanın yükseköğretime etkileri ve riskleri",
@@ -297,7 +304,7 @@ if result is not None:
     with a1:
         st.download_button(
             "PDF İndir",
-            data=make_pdf(result.topic, result.full_markdown),
+            data=_pdf_bytes(result.topic, result.full_markdown, result.language),
             file_name="research_report.pdf",
             mime="application/pdf",
             use_container_width=True,
@@ -312,7 +319,7 @@ if result is not None:
         )
     with a3:
         if st.button("outputs/ Klasörüne Kaydet", use_container_width=True):
-            saved_path = save_pdf(result.topic, result.full_markdown)
+            saved_path = save_pdf(result.topic, result.full_markdown, language=result.language)
             st.session_state["saved_pdf_path"] = str(saved_path)
     with a4:
         st.button("Temizle", use_container_width=True, on_click=_clear_report)

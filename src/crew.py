@@ -16,7 +16,7 @@ from src.agents import (
 )
 from src.config import MAX_SEARCH_RESULTS, get_llm
 from src.pixel_bridge import PixelBridge
-from src.search import format_references, format_sources, search_web
+from src.search import enrich_with_page_text, format_references, format_sources, search_web
 from src.tasks import (
     ReportOptions,
     create_analysis_task,
@@ -128,7 +128,7 @@ def run_research(
     if mode == "standard":
         t0 = time.perf_counter()
         notify("researcher", "running", "Web kaynakları taranıyor...")
-        results = search_web(topic, max_results=max_results)
+        results = enrich_with_page_text(search_web(topic, max_results=max_results))
         sources = format_sources(results)
         timings["search"] = round(time.perf_counter() - t0, 2)
 
@@ -207,12 +207,14 @@ def run_research(
         queries = _extract_subqueries(topic, plan) if use_subqueries else [topic]
         traces["search_queries"] = "\n".join(f"- {q}" for q in queries)
 
-        notify("researcher", "running", f"{len(queries)} sorgu ile web kaynakları taranıyor...")
+        notify("researcher", "running", f"{len(queries)} sorgu ile web taranıyor, sayfalar okunuyor...")
         t_r = time.perf_counter()
         bridge.begin("Researcher", "Search sources and extract findings", "Planner")
         try:
             t_s = time.perf_counter()
             results = _collect_sources(queries, max_results=max_results)
+            if results:
+                results = enrich_with_page_text(results)
             timings["search"] = round(time.perf_counter() - t_s, 2)
             if not results:
                 raise RuntimeError(
@@ -292,9 +294,9 @@ def run_research(
 
         reference_list = format_references(results, numbered=True)
         heading = (
-            "Kaynaklar (arama sonucu özetleri)"
+            "Kaynaklar"
             if lang == "Turkish"
-            else "Sources (search-result snippets)"
+            else "Sources"
         )
         full_md = f"{body}\n\n## {heading}\n{reference_list}"
         return ResearchOutput(

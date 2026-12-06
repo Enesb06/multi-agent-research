@@ -116,7 +116,7 @@ def create_research_task(
             f"Topic: {topic}\n"
             f"{focus}"
             f"Research questions:\n{plan}\n"
-            f"Web search snippets:\n{sources}\n"
+            f"Web sources (page excerpts or search snippets):\n{sources}\n"
             f"Extract supported findings, each citing [1], [2], etc. {detail_hint} "
             f"If unsupported, state '{insufficient}'. {_lang_rule(opts.language)}"
         )

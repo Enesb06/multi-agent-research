@@ -15,6 +15,13 @@ from src.ui import (
 st.set_page_config(page_title="Multi-Agent Research Assistant", layout="centered")
 apply_editorial_theme()
 
+
+@st.cache_data(show_spinner=False, max_entries=16)
+def _pdf_bytes(topic: str, markdown: str, language: str) -> bytes:
+    """PDF yalnızca içerik değişince yeniden üretilir (Streamlit her etkileşimde scripti baştan çalıştırır)."""
+    return make_pdf(topic, markdown, language)
+
+
 render_header(
     kicker="Multi-Agent Research Assistant",
     title="Çok Ajanlı Araştırma Asistanı",
@@ -60,12 +67,12 @@ if result is not None:
     with c1:
         st.download_button(
             "PDF İndir",
-            data=make_pdf(result.topic, result.full_markdown),
+            data=_pdf_bytes(result.topic, result.full_markdown, result.language),
             file_name="report.pdf",
             mime="application/pdf",
             use_container_width=True,
         )
     with c2:
         if st.button("outputs/ Klasörüne Kaydet", use_container_width=True):
-            path = save_pdf(result.topic, result.full_markdown)
+            path = save_pdf(result.topic, result.full_markdown, language=result.language)
             st.success(f"Kaydedildi: {path}")
