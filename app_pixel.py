@@ -10,6 +10,7 @@ from src.crew import ResearchOutput, run_research
 from src.history import clear_history, list_history, save_history
 from src.pdf_report import make_pdf, save_pdf
 from src.pixel_bridge import is_pixel_office_online
+from src.tasks import ReportOptions
 from src.ui import (
     apply_editorial_theme,
     render_agent_traces,
@@ -17,6 +18,7 @@ from src.ui import (
     render_metadata_bar,
     render_pipeline_stepper,
     render_sources,
+    render_visual_analytics,
 )
 
 st.set_page_config(
@@ -51,6 +53,10 @@ def _load_history_record(record: dict) -> None:
         full_markdown=record.get("full_markdown", ""),
         duration_seconds=float(record.get("duration_seconds", 0.0)),
         agent_traces=record.get("agent_traces", {}),
+        step_timings=record.get("step_timings", {}),
+        tone=record.get("tone", "academic"),
+        target_words=int(record.get("target_words", 500)),
+        focus_note=record.get("focus_note", ""),
     )
     st.session_state["topic_input"] = record.get("topic", "")
     st.session_state.pop("saved_pdf_path", None)
@@ -128,6 +134,43 @@ with col_btn:
         disabled=not bool(topic.strip()),
     )
 
+p1, p2 = st.columns([1.2, 1.8], vertical_alignment="center")
+with p1:
+    tone = st.selectbox(
+        "Anlatım Tonu",
+        options=["academic", "clear", "technical"],
+        format_func=lambda v: {
+            "academic": "Akademik / Resmi",
+            "clear": "Sade / Öğretici",
+            "technical": "Teknik / Analitik",
+        }[v],
+    )
+with p2:
+    target_words = st.slider(
+        "Hedef Uzunluk (yaklaşık kelime)",
+        min_value=200,
+        max_value=1200,
+        value=500,
+        step=50,
+    )
+
+with st.expander("Rapor Özelleştirme Seçenekleri (Opsiyonel)", expanded=False):
+    focus_note = st.text_input(
+        "Özel Odak / Yönlendirme",
+        placeholder="Örn: Özellikle maliyet, riskler ve yeni mezun fırsatlarına odaklan",
+    )
+    c_opt1, c_opt2 = st.columns(2)
+    with c_opt1:
+        include_takeaways = st.checkbox(
+            'En başa "Öne Çıkan 3 Bulgu" ekle',
+            value=False,
+        )
+    with c_opt2:
+        include_open_questions = st.checkbox(
+            'Sonuna "Açık Kalan Sorular" ekle',
+            value=False,
+        )
+
 if "research_result" not in st.session_state and not start_clicked:
     st.markdown('<div class="section-label">Örnek Konular</div>', unsafe_allow_html=True)
     chip_cols = st.columns(len(SUGGESTIONS))
@@ -145,6 +188,14 @@ if start_clicked and topic.strip():
     clean_topic = topic.strip()
     st.session_state.pop("saved_pdf_path", None)
 
+    options = ReportOptions(
+        target_words=target_words,
+        tone=tone,
+        focus_note=focus_note.strip(),
+        include_takeaways=include_takeaways,
+        include_open_questions=include_open_questions,
+    )
+
     step_states = {
         "planner": "pending",
         "researcher": "pending",
@@ -157,7 +208,9 @@ if start_clicked and topic.strip():
 
     def _on_step(stage: str, state: str, note: str) -> None:
         step_states[stage] = state
-        stepper_slot.markdown(render_pipeline_stepper(step_states), unsafe_allow_html=True)
+        stepper_slot.markdown(
+            render_pipeline_stepper(step_states), unsafe_allow_html=True
+        )
         if note:
             prefix = {"running": "Başladı", "done": "Tamamlandı", "error": "Hata"}.get(
                 state, state
@@ -171,8 +224,13 @@ if start_clicked and topic.strip():
             language=lang_choice,
             use_subqueries=use_subqueries,
             max_results=max_sources,
+            report_options=options,
             on_warning=st.warning,
             on_step=_on_step,
+        )
+        stepper_slot.markdown(
+            render_pipeline_stepper(step_states, output.step_timings),
+            unsafe_allow_html=True,
         )
         status_box.update(label="Araştırma tamamlandı.", state="complete", expanded=False)
         st.session_state["research_result"] = output
@@ -185,6 +243,10 @@ if start_clicked and topic.strip():
                 "full_markdown": output.full_markdown,
                 "duration_seconds": output.duration_seconds,
                 "agent_traces": output.agent_traces,
+                "step_timings": output.step_timings,
+                "tone": output.tone,
+                "target_words": output.target_words,
+                "focus_note": output.focus_note,
             }
         )
     except Exception as exc:
@@ -200,10 +262,13 @@ if result is not None:
         word_count=len(result.body.split()),
         source_count=len(result.sources),
         duration_seconds=result.duration_seconds,
+        tone=result.tone,
+        target_words=result.target_words,
+        focus_note=result.focus_note,
     )
 
-    tab_report, tab_sources, tab_traces, tab_raw = st.tabs(
-        ["Rapor", "Kaynaklar", "Ajan Günlüğü", "Ham Markdown"]
+    tab_report, tab_sources, tab_viz, tab_traces, tab_raw = st.tabs(
+        ["Rapor", "Kaynaklar", "Görsel Analiz", "Ajan Günlüğü", "Ham Markdown"]
     )
 
     with tab_report:
@@ -212,6 +277,14 @@ if result is not None:
 
     with tab_sources:
         render_sources(result.sources)
+
+    with tab_viz:
+        render_visual_analytics(
+            body=result.body,
+            sources=result.sources,
+            traces=result.agent_traces,
+            timings=result.step_timings,
+        )
 
     with tab_traces:
         render_agent_traces(result.agent_traces)

@@ -1,9 +1,9 @@
 """Crew orchestration for standard and Pixel Office research modes."""
 
+from dataclasses import dataclass, field, replace
 import re
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
 from typing import Any
 
 from crewai import Agent, Crew, Task
@@ -18,6 +18,7 @@ from src.config import MAX_SEARCH_RESULTS, get_llm
 from src.pixel_bridge import PixelBridge
 from src.search import format_references, format_sources, search_web
 from src.tasks import (
+    ReportOptions,
     create_analysis_task,
     create_plan_task,
     create_research_task,
@@ -35,6 +36,10 @@ class ResearchOutput:
     full_markdown: str
     duration_seconds: float
     agent_traces: dict[str, str] = field(default_factory=dict)
+    step_timings: dict[str, float] = field(default_factory=dict)
+    tone: str = "academic"
+    target_words: int = 500
+    focus_note: str = ""
 
 
 def _extract_subqueries(topic: str, plan_text: str, max_subqueries: int = 2) -> list[str]:
@@ -100,34 +105,47 @@ def run_research(
     language: str = "auto",
     use_subqueries: bool = True,
     max_results: int = MAX_SEARCH_RESULTS,
+    report_options: ReportOptions | None = None,
     on_warning: Callable[[str], None] | None = None,
     on_step: Callable[[str, str, str], None] | None = None,
 ) -> ResearchOutput:
     """Run either the 4-agent Pixel Office pipeline or 3-agent standard pipeline."""
     started = time.perf_counter()
     lang = detect_language(topic) if language == "auto" else language
+    opts = (
+        replace(report_options, language=lang)
+        if report_options is not None
+        else ReportOptions(language=lang)
+    )
     llm = get_llm()
     traces: dict[str, str] = {}
+    timings: dict[str, float] = {}
 
     def notify(stage: str, state: str, note: str = "") -> None:
         if on_step is not None:
             on_step(stage, state, note)
 
     if mode == "standard":
+        t0 = time.perf_counter()
         notify("researcher", "running", "Web kaynakları taranıyor...")
         results = search_web(topic, max_results=max_results)
         sources = format_sources(results)
+        timings["search"] = round(time.perf_counter() - t0, 2)
 
+        t1_start = time.perf_counter()
         researcher = create_researcher_agent(llm)
         analyst = create_analyst_agent(llm)
         writer = create_writer_agent(llm)
 
-        t1 = create_research_task(researcher, topic=topic, sources=sources, language=lang)
-        t2 = create_analysis_task(analyst, context=[t1], language=lang)
-        t3 = create_write_task(writer, context=[t1, t2], language=lang)
+        t1 = create_research_task(
+            researcher, topic=topic, sources=sources, language=lang, options=opts
+        )
+        t2 = create_analysis_task(analyst, context=[t1], language=lang, options=opts)
+        t3 = create_write_task(writer, context=[t1, t2], language=lang, options=opts)
 
         crew = Crew(agents=[researcher, analyst, writer], tasks=[t1, t2, t3], verbose=False)
         body = str(crew.kickoff().raw)
+        timings["crew"] = round(time.perf_counter() - t1_start, 2)
         notify("writer", "done", "Rapor hazır.")
 
         src_text = format_references(results, numbered=False)
@@ -142,6 +160,10 @@ def run_research(
             full_markdown=full_md,
             duration_seconds=time.perf_counter() - started,
             agent_traces=traces,
+            step_timings=timings,
+            tone=opts.tone,
+            target_words=opts.target_words,
+            focus_note=opts.focus_note,
         )
 
     bridge = PixelBridge()
@@ -154,6 +176,7 @@ def run_research(
 
     try:
         notify("planner", "running", "Araştırma soruları planlanıyor...")
+        t_p = time.perf_counter()
         planner = create_planner_agent(llm)
         plan = _run_pixel_phase(
             bridge,
@@ -161,10 +184,11 @@ def run_research(
             from_name=None,
             label="Plan the research",
             agent=planner,
-            task=create_plan_task(planner, topic, language=lang),
+            task=create_plan_task(planner, topic, language=lang, options=opts),
         )
+        timings["planner"] = round(time.perf_counter() - t_p, 2)
         traces["planner"] = plan
-        notify("planner", "done", "Alt sorular oluşturuldu.")
+        notify("planner", "done", f"Alt sorular oluşturuldu ({timings['planner']:.1f} sn).")
 
         bridge.emit(
             "route",
@@ -184,9 +208,12 @@ def run_research(
         traces["search_queries"] = "\n".join(f"- {q}" for q in queries)
 
         notify("researcher", "running", f"{len(queries)} sorgu ile web kaynakları taranıyor...")
+        t_r = time.perf_counter()
         bridge.begin("Researcher", "Search sources and extract findings", "Planner")
         try:
+            t_s = time.perf_counter()
             results = _collect_sources(queries, max_results=max_results)
+            timings["search"] = round(time.perf_counter() - t_s, 2)
             if not results:
                 raise RuntimeError(
                     "Web aramasından sonuç alınamadı. Uydurma kaynak üretmemek için işlem durduruldu."
@@ -202,17 +229,24 @@ def run_research(
                     plan=plan,
                     require_citations=True,
                     language=lang,
+                    options=opts,
                 ),
             )
         except Exception as exc:
             bridge.fail("Researcher", exc)
             notify("researcher", "error", str(exc))
             raise
+        timings["researcher"] = round(time.perf_counter() - t_r - timings["search"], 2)
         bridge.finish("Researcher", facts)
         traces["researcher"] = facts
-        notify("researcher", "done", f"{len(results)} kaynaktan bulgular çıkarıldı.")
+        notify(
+            "researcher",
+            "done",
+            f"{len(results)} kaynaktan bulgular çıkarıldı ({timings['researcher']:.1f} sn).",
+        )
 
         notify("analyst", "running", "Bulgular ve çelişkiler analiz ediliyor...")
+        t_a = time.perf_counter()
         analyst = create_analyst_agent(llm)
         analysis = _run_pixel_phase(
             bridge,
@@ -221,13 +255,20 @@ def run_research(
             label="Evaluate research findings",
             agent=analyst,
             task=create_analysis_task(
-                analyst, topic=topic, facts=facts, sources=sources, language=lang
+                analyst,
+                topic=topic,
+                facts=facts,
+                sources=sources,
+                language=lang,
+                options=opts,
             ),
         )
+        timings["analyst"] = round(time.perf_counter() - t_a, 2)
         traces["analyst"] = analysis
-        notify("analyst", "done", "Eleştirel analiz tamamlandı.")
+        notify("analyst", "done", f"Eleştirel analiz tamamlandı ({timings['analyst']:.1f} sn).")
 
         notify("writer", "running", "Nihai rapor yazılıyor...")
+        t_w = time.perf_counter()
         writer = create_writer_agent(llm)
         body = _run_pixel_phase(
             bridge,
@@ -242,10 +283,12 @@ def run_research(
                 analysis=analysis,
                 include_analysis_heading=True,
                 language=lang,
+                options=opts,
             ),
         )
+        timings["writer"] = round(time.perf_counter() - t_w, 2)
         traces["writer"] = body
-        notify("writer", "done", "Rapor hazır.")
+        notify("writer", "done", f"Rapor hazır ({timings['writer']:.1f} sn).")
 
         reference_list = format_references(results, numbered=True)
         heading = (
@@ -262,6 +305,10 @@ def run_research(
             full_markdown=full_md,
             duration_seconds=time.perf_counter() - started,
             agent_traces=traces,
+            step_timings=timings,
+            tone=opts.tone,
+            target_words=opts.target_words,
+            focus_note=opts.focus_note,
         )
     finally:
         bridge.emit("run_done")
