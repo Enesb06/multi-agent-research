@@ -1,145 +1,248 @@
-"""Research Team with Streamlit, CrewAI, Qwen/Ollama and Pixel Office events.
+"""Research Team UI with Streamlit, CrewAI, Ollama and Pixel Office events.
 
-Original app.py is NOT modified. Run: streamlit run app_pixel.py
+Run: python -m streamlit run app_pixel.py
 """
-from io import BytesIO
-from xml.sax.saxutils import escape
 
 import streamlit as st
-from crewai import Agent, Crew, LLM, Task
-from ddgs import DDGS
-from reportlab.lib.pagesizes import A4
-from reportlab.lib.styles import getSampleStyleSheet
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
 
-from pixel_bridge import PixelBridge
+from src.config import MAX_SEARCH_RESULTS, OLLAMA_MODEL, PIXEL_OFFICE_WEB_URL
+from src.crew import ResearchOutput, run_research
+from src.history import clear_history, list_history, save_history
+from src.pdf_report import make_pdf, save_pdf
+from src.pixel_bridge import is_pixel_office_online
+from src.ui import (
+    apply_editorial_theme,
+    render_agent_traces,
+    render_header,
+    render_metadata_bar,
+    render_pipeline_stepper,
+    render_sources,
+)
 
-llm = LLM(model="ollama/qwen2.5:3b", base_url="http://localhost:11434", temperature=0.3)
+st.set_page_config(
+    page_title="Multi-Agent Research Studio",
+    layout="centered",
+    initial_sidebar_state="expanded",
+)
+apply_editorial_theme()
+
+SUGGESTIONS = [
+    "Türkiye'de yazılım mühendisliği iş imkanları 2026",
+    "Yapay zekanın yükseköğretime etkileri ve riskleri",
+    "Impact of local LLMs on software development workflows",
+]
 
 
-def search(topic):
-    # Note: DDGS returns snippets. This is NOT full-page retrieval or citation verification.
-    return DDGS().text(topic, max_results=4)
+def _set_topic(value: str) -> None:
+    st.session_state["topic_input"] = value
 
 
-def one_agent(role, goal, backstory, description, expected):
-    agent = Agent(role=role, goal=goal, backstory=backstory, llm=llm,
-                  verbose=False, allow_delegation=False)
-    task = Task(description=description, expected_output=expected, agent=agent)
-    return str(Crew(agents=[agent], tasks=[task], verbose=False).kickoff().raw)
+def _clear_report() -> None:
+    st.session_state.pop("research_result", None)
+    st.session_state.pop("saved_pdf_path", None)
 
 
-def run_phase(bridge, name, from_name, label, goal, backstory, description, expected):
-    bridge.begin(name, label, from_name)
+def _load_history_record(record: dict) -> None:
+    st.session_state["research_result"] = ResearchOutput(
+        topic=record.get("topic", ""),
+        language=record.get("language", "Turkish"),
+        body=record.get("body", ""),
+        sources=record.get("sources", []),
+        full_markdown=record.get("full_markdown", ""),
+        duration_seconds=float(record.get("duration_seconds", 0.0)),
+        agent_traces=record.get("agent_traces", {}),
+    )
+    st.session_state["topic_input"] = record.get("topic", "")
+    st.session_state.pop("saved_pdf_path", None)
+
+
+with st.sidebar:
+    st.markdown("### Çalışma Ayarları")
+    lang_choice = st.selectbox(
+        "Rapor Dili",
+        options=["auto", "Turkish", "English"],
+        format_func=lambda v: {
+            "auto": "Otomatik algıla",
+            "Turkish": "Türkçe",
+            "English": "English",
+        }[v],
+    )
+    max_sources = st.slider(
+        "Maksimum Web Kaynağı",
+        min_value=2,
+        max_value=8,
+        value=MAX_SEARCH_RESULTS,
+    )
+    use_subqueries = st.checkbox(
+        "Planner alt sorularıyla derin ara",
+        value=True,
+    )
+    st.caption(f"Aktif LLM: `{OLLAMA_MODEL}`")
+
+    st.divider()
+    st.markdown("### Araştırma Geçmişi")
+    history_items = list_history(limit=10)
+    if not history_items:
+        st.caption("Henüz kaydedilmiş araştırma yok.")
+    else:
+        for idx, item in enumerate(history_items):
+            short_topic = item.get("topic", "Adsız")
+            if len(short_topic) > 36:
+                short_topic = short_topic[:35] + "…"
+            st.button(
+                f"{short_topic}\n({item.get('created_at', '')})",
+                key=f"hist_{idx}",
+                use_container_width=True,
+                on_click=_load_history_record,
+                args=(item,),
+            )
+        if st.button("Geçmişi Temizle", use_container_width=True):
+            clear_history()
+            st.rerun()
+
+office_online, _ = is_pixel_office_online()
+render_header(
+    kicker="Multi-Agent Research Studio",
+    title="Çok Ajanlı Araştırma Asistanı",
+    subtitle=(
+        "Web kaynaklarından kanıt toplayan, bulguları karşılaştıran ve "
+        "yapılandırılmış rapor üreten yerel araştırma ekibi."
+    ),
+    office_online=office_online,
+    office_web_url=PIXEL_OFFICE_WEB_URL,
+    model_name=OLLAMA_MODEL,
+)
+
+col_input, col_btn = st.columns([4.2, 1], vertical_alignment="bottom")
+with col_input:
+    topic = st.text_input(
+        "Araştırma konusu",
+        key="topic_input",
+        placeholder="Örn: Türkiye'de yazılım mühendisliği iş imkanları 2026",
+    )
+with col_btn:
+    start_clicked = st.button(
+        "Araştır",
+        type="primary",
+        use_container_width=True,
+        disabled=not bool(topic.strip()),
+    )
+
+if "research_result" not in st.session_state and not start_clicked:
+    st.markdown('<div class="section-label">Örnek Konular</div>', unsafe_allow_html=True)
+    chip_cols = st.columns(len(SUGGESTIONS))
+    for col, sample in zip(chip_cols, SUGGESTIONS):
+        with col:
+            st.button(
+                sample,
+                key=f"chip_{sample[:16]}",
+                use_container_width=True,
+                on_click=_set_topic,
+                args=(sample,),
+            )
+
+if start_clicked and topic.strip():
+    clean_topic = topic.strip()
+    st.session_state.pop("saved_pdf_path", None)
+
+    step_states = {
+        "planner": "pending",
+        "researcher": "pending",
+        "analyst": "pending",
+        "writer": "pending",
+    }
+    stepper_slot = st.empty()
+    stepper_slot.markdown(render_pipeline_stepper(step_states), unsafe_allow_html=True)
+    status_box = st.status("Ajan ekibi başlatılıyor...", expanded=True)
+
+    def _on_step(stage: str, state: str, note: str) -> None:
+        step_states[stage] = state
+        stepper_slot.markdown(render_pipeline_stepper(step_states), unsafe_allow_html=True)
+        if note:
+            prefix = {"running": "Başladı", "done": "Tamamlandı", "error": "Hata"}.get(
+                state, state
+            )
+            status_box.write(f"**{stage.capitalize()}** ({prefix}): {note}")
+
     try:
-        result = one_agent(name, goal, backstory, description, expected)
+        output = run_research(
+            clean_topic,
+            mode="pixel",
+            language=lang_choice,
+            use_subqueries=use_subqueries,
+            max_results=max_sources,
+            on_warning=st.warning,
+            on_step=_on_step,
+        )
+        status_box.update(label="Araştırma tamamlandı.", state="complete", expanded=False)
+        st.session_state["research_result"] = output
+        save_history(
+            {
+                "topic": output.topic,
+                "language": output.language,
+                "body": output.body,
+                "sources": output.sources,
+                "full_markdown": output.full_markdown,
+                "duration_seconds": output.duration_seconds,
+                "agent_traces": output.agent_traces,
+            }
+        )
     except Exception as exc:
-        bridge.fail(name, exc)
-        raise
-    bridge.finish(name, result)
-    return result
+        status_box.update(label="Araştırma durduruldu.", state="error", expanded=True)
+        st.error(f"Araştırma tamamlanamadı: {exc}")
 
+result = st.session_state.get("research_result")
+if result is not None:
+    st.divider()
+    render_metadata_bar(
+        topic=result.topic,
+        language=result.language,
+        word_count=len(result.body.split()),
+        source_count=len(result.sources),
+        duration_seconds=result.duration_seconds,
+    )
 
-def run_crew(topic):
-    bridge = PixelBridge()
-    if not bridge.emit("run_start", text=topic[:2000], target=None):
-        st.warning("Pixel Office not connected: check the four agent names, patched backend and port 8787. Research will still run.")
-    try:
-        plan = run_phase(
-            bridge, "Planner", None, "Plan the research", "Split topic into research questions",
-            "A research team coordinator. Be concise and practical.",
-            f"Topic: {topic}\nList 3 concise research questions in English. No factual claims or citations.",
-            "Three research questions"
+    tab_report, tab_sources, tab_traces, tab_raw = st.tabs(
+        ["Rapor", "Kaynaklar", "Ajan Günlüğü", "Ham Markdown"]
+    )
+
+    with tab_report:
+        with st.container(border=True):
+            st.markdown(result.body)
+
+    with tab_sources:
+        render_sources(result.sources)
+
+    with tab_traces:
+        render_agent_traces(result.agent_traces)
+
+    with tab_raw:
+        st.code(result.full_markdown, language="markdown")
+
+    st.write("")
+    a1, a2, a3, a4 = st.columns([1.1, 1.2, 1.4, 0.9])
+    with a1:
+        st.download_button(
+            "PDF İndir",
+            data=make_pdf(result.topic, result.full_markdown),
+            file_name="research_report.pdf",
+            mime="application/pdf",
+            use_container_width=True,
         )
-        bridge.emit("route", leadId=bridge.id("Planner"),
-                    note="Researcher → Analyst → Writer",
-                    assignments=[
-                        {"agentId": bridge.id(name), "task": task}
-                        for name, task in (
-                            ("Researcher", "Find evidence"),
-                            ("Analyst", "Compare evidence"),
-                            ("Writer", "Write report"),
-                        )
-                    ])
-        bridge.begin("Researcher", "Search sources and extract findings", "Planner")
-        try:
-            results = search(topic)
-            if not results:
-                raise RuntimeError("No web search results. Research stopped to avoid inventing sources.")
-            sources = "\n".join(
-                f"[{i+1}] {r.get('title','Untitled')}: {r.get('body','')[:1500]} "
-                f"({r.get('href','')})"
-                for i, r in enumerate(results)
-            )
-            facts = one_agent(
-                "Researcher", "Extract evidence from supplied web snippets",
-                "A careful researcher: never invent sources or facts.",
-                f"Topic: {topic}\nResearch questions:\n{plan}\nWeb search snippets:\n{sources}\n"
-                "Extract supported findings in English, each citing [1], [2], etc. "
-                "If unsupported, state insufficient evidence.",
-                "Bulleted findings with [number] citations"
-            )
-        except Exception as exc:
-            bridge.fail("Researcher", exc)
-            raise
-        bridge.finish("Researcher", facts)
-
-        analysis = run_phase(
-            bridge, "Analyst", "Researcher", "Evaluate research findings",
-            "Compare and question evidence", "A skeptical, critical research analyst.",
-            f"Topic: {topic}\nFindings:\n{facts}\nSources:\n{sources}\n"
-            "Identify themes, agreements, limitations and potential contradictions. "
-            "Do not introduce unsupported new claims. Answer in English.",
-            "Short evidence-based analysis"
+    with a2:
+        st.download_button(
+            "Markdown İndir",
+            data=result.full_markdown.encode("utf-8"),
+            file_name="research_report.md",
+            mime="text/markdown",
+            use_container_width=True,
         )
-        body = run_phase(
-            bridge, "Writer", "Analyst", "Write research report",
-            "Produce concise evidence-based reports", "A clear writer who does not fabricate citations.",
-            f"Topic: {topic}\nFindings:\n{facts}\nAnalysis:\n{analysis}\n"
-            "Write in English with Summary, Findings, Analysis and Conclusion headings. "
-            "Cite the numbered supplied sources in the body, without inventing references. "
-            "Do not add a Sources section; it will be appended exactly from the web results.",
-            "Research report with four headings"
-        )
-        reference_list = "\n".join(
-            f"- [{i+1}] {r.get('title','Untitled')} ({r.get('href','')})"
-            for i, r in enumerate(results)
-        )
-        return f"{body}\n\n## Sources (search-result snippets)\n{reference_list}"
-    finally:
-        bridge.emit("run_done")
+    with a3:
+        if st.button("outputs/ Klasörüne Kaydet", use_container_width=True):
+            saved_path = save_pdf(result.topic, result.full_markdown)
+            st.session_state["saved_pdf_path"] = str(saved_path)
+    with a4:
+        st.button("Temizle", use_container_width=True, on_click=_clear_report)
 
-
-def make_pdf(topic, text):
-    buf = BytesIO()
-    doc = SimpleDocTemplate(buf, pagesize=A4)
-    styles = getSampleStyleSheet()
-    story = [Paragraph(escape(f"Research Report: {topic}"), styles["Title"]), Spacer(1, 12)]
-    for line in text.splitlines():
-        line = line.strip()
-        if not line:
-            story.append(Spacer(1, 6))
-        elif line.startswith("#"):
-            story.append(Paragraph(escape(line.lstrip("# ")), styles["Heading2"]))
-        else:
-            story.append(Paragraph(escape(line), styles["BodyText"]))
-    doc.build(story)
-    return buf.getvalue()
-
-
-st.title("Multi-Agent Research Assistant + Pixel Office")
-st.caption("Watch the agents live at http://localhost:5173 (Oficina).")
-topic = st.text_input("Research topic", placeholder="Impact of AI on education")
-
-if st.button("Research", disabled=not bool(topic.strip())):
-    with st.spinner("Researcher, Analyst and Writer are working ..."):
-        try:
-            st.session_state["report"] = run_crew(topic.strip())
-            st.session_state["topic"] = topic.strip()
-        except Exception as exc:
-            st.error(f"Research failed: {exc}")
-
-if "report" in st.session_state:
-    st.markdown(st.session_state["report"])
-    st.download_button("Download PDF", make_pdf(st.session_state["topic"], st.session_state["report"]),
-                       file_name="report.pdf", mime="application/pdf")
+    if "saved_pdf_path" in st.session_state:
+        st.success(f"Kaydedildi: {st.session_state['saved_pdf_path']}")
