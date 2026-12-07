@@ -80,3 +80,102 @@ def validate_revision(
     if missing:
         return False, f"bölüm başlığı kayboldu: {missing[0]}"
     return True, ""
+
+
+# ---------------------------------------------------------------- headings
+# Küçük modeller başlığı çoğu zaman "## Özet" yerine düz satır ("Özet", "**Bulgular**",
+# "Sonuç:") yazar. Bilinen bölüm adlarını Markdown başlığına çeviriyoruz.
+_KNOWN_HEADINGS = (
+    "Öne Çıkan 3 Bulgu", "Açık Kalan Sorular", "Özet", "Bulgular", "Analiz", "Sonuç",
+    "Sonuçlar", "Giriş", "Yöntem", "Tartışma", "Öneriler", "Sınırlılıklar", "Kaynaklar",
+    "Key Takeaways", "Open Questions", "Summary", "Findings", "Analysis", "Conclusion",
+    "Introduction", "Method", "Methodology", "Discussion", "Recommendations",
+    "Limitations", "Sources",
+)
+_FOLD = {ord(a): b for a, b in zip("İıIÖöÜüŞşÇçĞğ", "iiioouussccgg" + "")}
+
+
+def _fold(text: str) -> str:
+    """Case- and diacritic-insensitive form (ÖZET == Özet == ozet)."""
+    return text.translate(_FOLD).lower()
+
+
+_FOLDED_HEADINGS = {_fold(h): h for h in _KNOWN_HEADINGS}
+
+
+def _match_heading(candidate: str) -> bool:
+    folded = _fold(candidate.strip())
+    return any(folded == k or folded.startswith(k + " ") for k in _FOLDED_HEADINGS)
+
+
+def normalize_headings(text: str) -> str:
+    """Turn plain-text section titles into Markdown `## Heading` lines.
+
+    Handles `Özet`, `ÖZET`, `**Özet**`, `1. Özet`, `Özet:` and `Sonuç: ilk cümle...`.
+    Bullets and normal sentences are left alone.
+    """
+    out: list[str] = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if (
+            not stripped
+            or re.match(r"^#{1,6}\s", stripped)           # zaten başlık
+            or re.match(r"^([-•+]|\*(?!\*))\s", stripped)  # madde işareti
+        ):
+            out.append(line)
+            continue
+
+        core = re.sub(r"^\d+[.)]\s+", "", stripped).strip("*_ ")
+        candidate = core.rstrip(":").strip("*_ ")
+
+        if (
+            len(candidate.split()) <= 6
+            and not candidate.endswith((".", "!", "?", ";"))
+            and _match_heading(candidate)
+        ):
+            out.extend(["", f"## {candidate}", ""])
+            continue
+
+        inline = re.match(r"^([^:]{2,40}?)\s*\**\s*:\s*\**\s*(\S.*)$", core)
+        if inline and _fold(inline.group(1).strip("*_ ")) in _FOLDED_HEADINGS:
+            out.extend(["", f"## {inline.group(1).strip('*_ ')}", "", inline.group(2)])
+            continue
+
+        out.append(line)
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()
+
+
+# ---------------------------------------------------------------- bulgular listesi
+_FINDINGS_HEADINGS = {"bulgular", "findings"}
+_BRACKET_LINE = re.compile(r"^\s*(?:[-*•]\s+)?\[(\d{1,2})\]\s*[:.\-–]?\s*(\S.*)$")
+
+
+def _listify_findings(text: str, language: str) -> str:
+    """`[1] metin` satırlarını `1. metin (Kaynak [1])` numaralı listesine çevirir.
+
+    Küçük modeller Türkçede Bulgular'ı kaynak başına düz paragraf yazar; İngilizce
+    çıktıdaki gibi numaralı liste görünümü için yalnızca Bulgular/Findings bölümünde uygulanır.
+    """
+    label = "Kaynak" if language == "Turkish" else "Source"
+    out: list[str] = []
+    in_findings, counter = False, 0
+    for line in text.splitlines():
+        heading = _HEADING.match(line)
+        if heading:
+            in_findings = _fold(heading.group(1).strip("*_ ")) in _FINDINGS_HEADINGS
+            counter = 0
+            out.append(line)
+            continue
+        if in_findings:
+            match = _BRACKET_LINE.match(line)
+            if match:
+                counter += 1
+                out.append(f"{counter}. {match.group(2).strip()} ({label} [{match.group(1)}])")
+                continue
+        out.append(line)
+    return "\n".join(out)
+
+
+def polish_report(text: str, language: str = "English") -> str:
+    """Başlıkları düzelt + Bulgular'ı numaralı listeye çevir (deterministik, LLM yok)."""
+    return _listify_findings(normalize_headings(text), language)

@@ -172,6 +172,36 @@ def create_analysis_task(
     )
 
 
+_FINDINGS_SECTIONS = {"Bulgular", "Findings"}
+_BULLET_SECTIONS = {"Öne Çıkan 3 Bulgu", "Key Takeaways", "Açık Kalan Sorular", "Open Questions"}
+
+
+def _format_skeleton(language: str, sections: list[str]) -> str:
+    """Writer'a gösterilen somut iskelet. Türkçe ve İngilizce aynı yapıyı üretir."""
+    tr = language == "Turkish"
+    para = "<2-4 cümlelik paragraf>" if tr else "<2-4 sentence paragraph>"
+    bullet = "- <kısa madde>" if tr else "- <short bullet>"
+    finding = (
+        "1. **<Kısa Başlık>**: <1-2 cümlelik bulgu>. (Kaynak [n])\n"
+        "2. **<Kısa Başlık>**: <1-2 cümlelik bulgu>. (Kaynak [n])\n"
+        "3. ..."
+        if tr
+        else "1. **<Short Title>**: <1-2 sentence finding>. (Source [n])\n"
+        "2. **<Short Title>**: <1-2 sentence finding>. (Source [n])\n"
+        "3. ..."
+    )
+    blocks = []
+    for name in sections:
+        if name in _FINDINGS_SECTIONS:
+            body = finding
+        elif name in _BULLET_SECTIONS:
+            body = f"{bullet}\n{bullet}\n{bullet}"
+        else:
+            body = para
+        blocks.append(f"## {name}\n{body}")
+    return "\n\n".join(blocks)
+
+
 def create_write_task(
     agent: Agent,
     topic: str | None = None,
@@ -229,13 +259,24 @@ def create_write_task(
         "be concise and never repeat yourself."
     )
     extras = " ".join(extra_rules)
+    skeleton = _format_skeleton(opts.language, sections)
+    cite_word = "Kaynak" if opts.language == "Turkish" else "Source"
+    fmt_rule = (
+        "FORMAT: follow this skeleton exactly. Replace every <...> placeholder with real "
+        "content and never print the angle brackets.\n"
+        f"--- skeleton ---\n{skeleton}\n--- end skeleton ---\n"
+        "Rules: every heading is a Markdown '## ' line on its own line (never 'Heading: text' on one line); "
+        f"in the findings section use a numbered list with a bold short title per item and end each item "
+        f"with its citation like ({cite_word} [n]); never start a line with [n]; "
+        "do not write plain paragraphs per source."
+    )
     focus = _focus_clause(opts)
 
     if not include_analysis_heading and context is not None:
         description = (
             f"{focus}"
             f"Write a report with these exact sections in order: {headings_str}. "
-            f"{tone_rule} {length_rule} {extras} "
+            f"{tone_rule} {length_rule} {extras} {fmt_rule} "
             "Use only the given findings and analysis. "
             f"Do not write a Sources section. {_lang_rule(opts.language)}"
         )
@@ -243,7 +284,7 @@ def create_write_task(
         description = (
             f"Topic: {topic}\n{focus}Findings:\n{facts}\nAnalysis:\n{analysis}\n"
             f"Write a structured report with these exact headings in order: {headings_str}. "
-            f"{tone_rule} {length_rule} {extras} "
+            f"{tone_rule} {length_rule} {extras} {fmt_rule} "
             "Cite the numbered supplied sources in the body, without inventing references. "
             "Do not add a Sources/Kaynaklar section; it will be appended automatically. "
             f"{_lang_rule(opts.language)}"
@@ -308,7 +349,7 @@ def create_revise_task(
         f"A fact-checker found these problems:\n{issue_block}\n\n"
         "Rewrite the report fixing ONLY these problems: remove the unsupported statement, soften it "
         "to what the sources really say, or add the correct [n] citation if a source supports it. "
-        "Keep every section heading, the section order, the tone and roughly the same length. "
+        "Keep every section heading (as a Markdown '##' line), the section order, the tone and roughly the same length, and keep the numbered list with bold titles in the findings section. "
         "Do NOT add new claims or new sources. Do not write a Sources section. "
         "Output the complete corrected report only, with no introduction or comments. "
         f"{_lang_rule(opts.language)}"
@@ -333,7 +374,7 @@ def create_shorten_task(
         f"Topic: {topic}\n"
         f"Current report ({len(report.split())} words):\n{report}\n\n"
         f"Condense this report to about {target_words} words (absolute maximum {int(target_words * 1.15)}). "
-        "Keep every section heading and the section order. Keep the most important findings with their "
+        "Keep every section heading (as a Markdown '##' line), the section order and the numbered list with bold titles in the findings section. Keep the most important findings with their "
         "[n] citations; drop repetition and minor details. Do NOT add new claims or sources. "
         "Do not write a Sources section. Output the complete condensed report only, with no introduction. "
         f"{_lang_rule(opts.language)}"

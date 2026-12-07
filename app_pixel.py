@@ -10,6 +10,7 @@ from src.crew import ResearchOutput, run_research
 from src.history import clear_history, list_history, save_history
 from src.pdf_report import make_pdf, save_pdf
 from src.pixel_bridge import is_pixel_office_online
+from src.review import polish_report
 from src.tasks import ReportOptions
 from src.ui import (
     apply_editorial_theme,
@@ -56,7 +57,7 @@ def _load_history_record(record: dict) -> None:
     st.session_state["research_result"] = ResearchOutput(
         topic=record.get("topic", ""),
         language=record.get("language", "Turkish"),
-        body=record.get("body", ""),
+        body=polish_report(record.get("body", ""), record.get("language", "Turkish")),
         sources=record.get("sources", []),
         full_markdown=record.get("full_markdown", ""),
         duration_seconds=float(record.get("duration_seconds", 0.0)),

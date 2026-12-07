@@ -18,7 +18,14 @@ from src.agents import (
 from src.config import CRITIC_SOURCE_CHARS, MAX_SEARCH_RESULTS, get_llm
 from src.pixel_bridge import PixelBridge
 from src.search import enrich_with_page_text, format_references, format_sources, search_web
-from src.review import parse_issues, strip_invalid_citations, validate_revision, invalid_citations
+from src.review import (
+    invalid_citations,
+    normalize_headings,
+    polish_report,
+    parse_issues,
+    strip_invalid_citations,
+    validate_revision,
+)
 from src.tasks import (
     ReportOptions,
     create_analysis_task,
@@ -146,6 +153,7 @@ def _fit_length(
             task=create_shorten_task(writer, topic, body, target, language=lang, options=opts),
         )
         timings["shorten"] = round(time.perf_counter() - t0, 2)
+        shorter = polish_report(shorter, lang)
         ok, _ = validate_revision(body, shorter, min_ratio=0.3, max_ratio=0.95)
         if ok and abs(len(shorter.split()) - target) < abs(words - target):
             return shorter.strip()
@@ -230,6 +238,7 @@ def _critique_and_revise(
                 ),
             )
             timings["revision"] = round(time.perf_counter() - t_v, 2)
+            revised = polish_report(revised, lang)
             ok, reason = validate_revision(body, revised)
             if ok:
                 review["draft"], body, review["revised"] = body, revised.strip(), True
@@ -292,7 +301,7 @@ def run_research(
         t3 = create_write_task(writer, context=[t1, t2], language=lang, options=opts)
 
         crew = Crew(agents=[researcher, analyst, writer], tasks=[t1, t2, t3], verbose=False)
-        body = str(crew.kickoff().raw)
+        body = polish_report(str(crew.kickoff().raw), lang)
         timings["crew"] = round(time.perf_counter() - t1_start, 2)
         notify("writer", "done", "Rapor hazır.")
 
@@ -438,6 +447,7 @@ def run_research(
                 options=opts,
             ),
         )
+        body = polish_report(body, lang)
         timings["writer"] = round(time.perf_counter() - t_w, 2)
         traces["writer"] = body
         body = _fit_length(bridge, llm, topic, body, lang, opts, notify, timings)
