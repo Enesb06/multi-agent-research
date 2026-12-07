@@ -6,6 +6,8 @@ from urllib.parse import urlparse
 
 import streamlit as st
 
+from src.atmosphere import AGENT_CHIPS_HTML, atmosphere_style
+
 _EDITORIAL_CSS = """
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Source+Serif+4:opsz,wght@8..60,500;8..60,600&display=swap');
@@ -673,7 +675,7 @@ _CRITIC_META = ("critic", "5. Critic", "Kaynaklarla denetler")
 
 
 def apply_editorial_theme() -> None:
-    st.markdown(_EDITORIAL_CSS, unsafe_allow_html=True)
+    st.markdown(_EDITORIAL_CSS + atmosphere_style(), unsafe_allow_html=True)
 
 
 def render_header(
@@ -702,6 +704,7 @@ def render_header(
         f'<div class="editorial-kicker">{escape(kicker)}</div>'
         f'<h1 class="editorial-title">{escape(title)}</h1>'
         f'<p class="editorial-subtitle">{escape(subtitle)}</p>'
+        f'{AGENT_CHIPS_HTML}'
         f'{pills_html}'
         f'</div>',
         unsafe_allow_html=True,
