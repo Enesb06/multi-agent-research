@@ -222,9 +222,11 @@ def create_write_task(
 
     headings_str = ", ".join(sections)
     tone_rule = _TONE_INSTRUCTIONS.get(opts.tone, _TONE_INSTRUCTIONS["academic"])
+    per_section = max(40, opts.target_words // max(1, len(sections)))
     length_rule = (
-        f"Target length: approximately {opts.target_words} words in total "
-        f"(stay reasonably close to ~{opts.target_words} words)."
+        f"Target length: about {opts.target_words} words in total, hard maximum "
+        f"{int(opts.target_words * 1.2)} words. Write about {per_section} words per section; "
+        "be concise and never repeat yourself."
     )
     extras = " ".join(extra_rules)
     focus = _focus_clause(opts)
@@ -314,5 +316,30 @@ def create_revise_task(
     return Task(
         description=description,
         expected_output=f"The complete corrected report in {opts.language}",
+        agent=agent,
+    )
+
+
+def create_shorten_task(
+    agent: Agent,
+    topic: str,
+    report: str,
+    target_words: int,
+    language: str = "English",
+    options: ReportOptions | None = None,
+) -> Task:
+    opts = _resolve_options(language, options)
+    description = (
+        f"Topic: {topic}\n"
+        f"Current report ({len(report.split())} words):\n{report}\n\n"
+        f"Condense this report to about {target_words} words (absolute maximum {int(target_words * 1.15)}). "
+        "Keep every section heading and the section order. Keep the most important findings with their "
+        "[n] citations; drop repetition and minor details. Do NOT add new claims or sources. "
+        "Do not write a Sources section. Output the complete condensed report only, with no introduction. "
+        f"{_lang_rule(opts.language)}"
+    )
+    return Task(
+        description=description,
+        expected_output=f"The condensed report in {opts.language} (~{target_words} words)",
         agent=agent,
     )

@@ -26,6 +26,7 @@ from src.tasks import (
     create_plan_task,
     create_research_task,
     create_revise_task,
+    create_shorten_task,
     create_write_task,
     detect_language,
 )
@@ -103,6 +104,46 @@ def _run_pixel_phase(
         raise
     bridge.finish(name, result)
     return result
+
+
+def _fit_length(
+    bridge: PixelBridge,
+    llm: Any,
+    topic: str,
+    body: str,
+    lang: str,
+    opts: ReportOptions,
+    notify: Callable[[str, str, str], None],
+    timings: dict[str, float],
+) -> str:
+    """If the draft is far over the word target, ask the Writer to condense it once.
+
+    Small local models often ignore length targets, so this is checked in code.
+    The condensed version is used only if it is valid and closer to the target.
+    """
+    target, words = opts.target_words, len(body.split())
+    if words <= target * 1.3:
+        return body
+
+    notify("writer", "running", f"Rapor {words} kelime; ~{target} kelimeye kısaltılıyor...")
+    t0 = time.perf_counter()
+    try:
+        writer = create_writer_agent(llm)
+        shorter = _run_pixel_phase(
+            bridge,
+            name="Writer",
+            from_name=None,
+            label="Condense the report to target length",
+            agent=writer,
+            task=create_shorten_task(writer, topic, body, target, language=lang, options=opts),
+        )
+        timings["shorten"] = round(time.perf_counter() - t0, 2)
+        ok, _ = validate_revision(body, shorter, min_ratio=0.3, max_ratio=0.95)
+        if ok and abs(len(shorter.split()) - target) < abs(words - target):
+            return shorter.strip()
+    except Exception:  # kısaltma opsiyoneldir; ilk taslak korunur
+        pass
+    return body
 
 
 def _critique_and_revise(
@@ -391,10 +432,12 @@ def run_research(
         )
         timings["writer"] = round(time.perf_counter() - t_w, 2)
         traces["writer"] = body
+        body = _fit_length(bridge, llm, topic, body, lang, opts, notify, timings)
         notify(
             "writer",
             "done",
-            f"{'İlk taslak' if use_critic else 'Rapor'} hazır ({timings['writer']:.1f} sn).",
+            f"{'İlk taslak' if use_critic else 'Rapor'} hazır, {len(body.split())} kelime "
+            f"({timings['writer']:.1f} sn).",
         )
 
         review: dict[str, Any] = {}

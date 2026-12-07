@@ -54,8 +54,17 @@ def parse_issues(critique: str, limit: int = MAX_ISSUES) -> list[str]:
     return issues[:limit]
 
 
-def validate_revision(original: str, revised: str) -> tuple[bool, str]:
-    """Accept a revised report only if it is still recognisably the same report."""
+def validate_revision(
+    original: str,
+    revised: str,
+    min_ratio: float = 0.6,
+    max_ratio: float = 1.5,
+) -> tuple[bool, str]:
+    """Accept a revised report only if it is still recognisably the same report.
+
+    `min_ratio`/`max_ratio` bound new_length / old_length (defaults suit small fixes;
+    a deliberate shortening pass passes a lower `min_ratio`).
+    """
     revised = revised.strip()
     if not revised:
         return False, "revizyon boş döndü"
@@ -63,7 +72,7 @@ def validate_revision(original: str, revised: str) -> tuple[bool, str]:
         return False, "revizyon eleştirmen formatını içeriyor"
 
     old_words, new_words = len(original.split()), len(revised.split())
-    if old_words and not 0.6 <= new_words / old_words <= 1.5:
+    if old_words and not min_ratio <= new_words / old_words <= max_ratio:
         return False, f"uzunluk çok değişti ({old_words} → {new_words} kelime)"
 
     new_text = revised.casefold()
