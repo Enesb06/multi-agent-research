@@ -8,7 +8,7 @@ OLLAMA_MODEL = os.getenv("OLLAMA_MODEL","ollama/qwen2.5:3b")
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
 LLM_TEMPERATURE = float(os.getenv("LLM_TEMPERATURE", "0.3"))
 
-MAX_SEARCH_RESULTS = int(os.getenv("MAX_SEARCH_RESULTS", "4"))
+MAX_SEARCH_RESULTS = int(os.getenv("MAX_SEARCH_RESULTS", "6"))
 
 # Sayfa içeriği çekme (trafilatura): ilk N sonucun gövde metni okunur.
 FETCH_PAGES = int(os.getenv("FETCH_PAGES", "3"))            # 0 = kapalı, sadece arama özetleri

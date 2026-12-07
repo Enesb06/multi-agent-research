@@ -65,13 +65,21 @@ def _extract_subqueries(topic: str, plan_text: str, max_subqueries: int = 2) -> 
 
 
 def _collect_sources(queries: list[str], max_results: int) -> list[dict[str, Any]]:
-    """Run web search across queries and deduplicate results by URL."""
+    """Search every query and merge results round-robin, deduplicated by URL.
+
+    Round-robin matters: taking all results of the first query first would fill the
+    quota before the Planner's sub-questions were ever used.
+    """
+    per_query = max(2, min(max_results, 4))
+    batches = [search_web(q, max_results=per_query) for q in queries]
+
     merged: list[dict[str, Any]] = []
     seen_urls: set[str] = set()
-    per_query = max(2, min(max_results, 4))
-
-    for q in queries:
-        for item in search_web(q, max_results=per_query):
+    for rank in range(max((len(b) for b in batches), default=0)):
+        for batch in batches:
+            if rank >= len(batch):
+                continue
+            item = batch[rank]
             href = (item.get("href") or "").strip()
             if href and href in seen_urls:
                 continue
