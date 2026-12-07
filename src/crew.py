@@ -10,18 +10,22 @@ from crewai import Agent, Crew, Task
 
 from src.agents import (
     create_analyst_agent,
+    create_critic_agent,
     create_planner_agent,
     create_researcher_agent,
     create_writer_agent,
 )
-from src.config import MAX_SEARCH_RESULTS, get_llm
+from src.config import CRITIC_SOURCE_CHARS, MAX_SEARCH_RESULTS, get_llm
 from src.pixel_bridge import PixelBridge
 from src.search import enrich_with_page_text, format_references, format_sources, search_web
+from src.review import parse_issues, strip_invalid_citations, validate_revision, invalid_citations
 from src.tasks import (
     ReportOptions,
     create_analysis_task,
+    create_critic_task,
     create_plan_task,
     create_research_task,
+    create_revise_task,
     create_write_task,
     detect_language,
 )
@@ -40,6 +44,8 @@ class ResearchOutput:
     tone: str = "academic"
     target_words: int = 500
     focus_note: str = ""
+    # Critic aşamasının özeti: {"enabled", "issues", "issue_list", "revised", "draft", ...}
+    review: dict[str, Any] = field(default_factory=dict)
 
 
 def _extract_subqueries(topic: str, plan_text: str, max_subqueries: int = 2) -> list[str]:
@@ -99,6 +105,98 @@ def _run_pixel_phase(
     return result
 
 
+def _critique_and_revise(
+    bridge: PixelBridge,
+    llm: Any,
+    topic: str,
+    body: str,
+    results: list[dict[str, Any]],
+    lang: str,
+    opts: ReportOptions,
+    notify: Callable[[str, str, str], None],
+    timings: dict[str, float],
+    traces: dict[str, str],
+) -> tuple[str, dict[str, Any]]:
+    """Critic fact-checks the draft; Writer revises once if problems are found.
+
+    The draft is never lost: if the Critic fails or the revision looks broken
+    (see validate_revision), the original report is kept.
+    """
+    n_sources = len(results)
+    turkish = lang == "Turkish"
+    review: dict[str, Any] = {
+        "enabled": True,
+        "issues": 0,
+        "issue_list": [],
+        "revised": False,
+        "draft": "",
+        "removed_citations": [],
+        "note": "",
+        "error": "",
+    }
+    auto_issues = [
+        (f"Atıf [{n}] geçersiz: yalnızca {n_sources} kaynak var" if turkish
+         else f"Citation [{n}] is invalid: only {n_sources} sources exist")
+        for n in invalid_citations(body, n_sources)
+    ]
+    brief_sources = format_sources(results, max_body_chars=CRITIC_SOURCE_CHARS)
+
+    try:
+        notify("critic", "running", "Rapor kaynaklarla karşılaştırılıyor...")
+        t_c = time.perf_counter()
+        critic = create_critic_agent(llm)
+        critique = _run_pixel_phase(
+            bridge,
+            name="Critic",
+            from_name="Writer",
+            label="Fact-check the report",
+            agent=critic,
+            task=create_critic_task(
+                critic, topic, body, brief_sources,
+                known_issues=auto_issues, language=lang, options=opts,
+            ),
+        )
+        timings["critic"] = round(time.perf_counter() - t_c, 2)
+        traces["critic"] = critique
+
+        found = [i for i in parse_issues(critique) if i not in auto_issues]
+        issues = auto_issues + found
+        review["issue_list"], review["issues"] = issues, len(issues)
+
+        if not found:  # sadece geçersiz atıf varsa kod siler (aşağıda); LLM revizyonuna gerek yok
+            suffix = "; geçersiz atıflar otomatik temizlendi" if auto_issues else ""
+            notify("critic", "done", f"Desteksiz iddia bulunmadı{suffix} ({timings['critic']:.1f} sn).")
+        else:
+            notify("critic", "running", f"{len(issues)} sorun bulundu; Writer raporu düzeltiyor...")
+            t_v = time.perf_counter()
+            writer = create_writer_agent(llm)
+            revised = _run_pixel_phase(
+                bridge,
+                name="Writer",
+                from_name="Critic",
+                label="Revise the report",
+                agent=writer,
+                task=create_revise_task(
+                    writer, topic, body, issues, brief_sources, language=lang, options=opts
+                ),
+            )
+            timings["revision"] = round(time.perf_counter() - t_v, 2)
+            ok, reason = validate_revision(body, revised)
+            if ok:
+                review["draft"], body, review["revised"] = body, revised.strip(), True
+                notify("critic", "done", f"{len(issues)} sorun düzeltildi ({timings['revision']:.1f} sn).")
+            else:
+                review["note"] = f"Revizyon reddedildi, ilk taslak korundu: {reason}"
+                notify("critic", "done", review["note"])
+    except Exception as exc:  # Critic opsiyoneldir; rapor yine teslim edilir
+        review["error"] = str(exc)
+        notify("critic", "error", f"Critic çalıştırılamadı, ilk taslak korundu: {exc}")
+
+    body, removed = strip_invalid_citations(body, n_sources)
+    review["removed_citations"] = removed
+    return body, review
+
+
 def run_research(
     topic: str,
     mode: str = "pixel",
@@ -108,8 +206,9 @@ def run_research(
     report_options: ReportOptions | None = None,
     on_warning: Callable[[str], None] | None = None,
     on_step: Callable[[str, str, str], None] | None = None,
+    use_critic: bool = True,
 ) -> ResearchOutput:
-    """Run either the 4-agent Pixel Office pipeline or 3-agent standard pipeline."""
+    """Run the Pixel Office pipeline (4 agents + optional Critic) or the 3-agent standard pipeline."""
     started = time.perf_counter()
     lang = detect_language(topic) if language == "auto" else language
     opts = (
@@ -190,17 +289,19 @@ def run_research(
         traces["planner"] = plan
         notify("planner", "done", f"Alt sorular oluşturuldu ({timings['planner']:.1f} sn).")
 
+        route_steps = [
+            ("Researcher", "Find evidence"),
+            ("Analyst", "Compare evidence"),
+            ("Writer", "Write report"),
+        ]
+        if use_critic and bridge.has("Critic"):  # Pixel Office'te Critic tanımlı değilse atlanır
+            route_steps.append(("Critic", "Fact-check and request fixes"))
         bridge.emit(
             "route",
             leadId=bridge.id("Planner"),
-            note="Researcher → Analyst → Writer",
+            note=" → ".join(name for name, _ in route_steps),
             assignments=[
-                {"agentId": bridge.id(name), "task": task_desc}
-                for name, task_desc in (
-                    ("Researcher", "Find evidence"),
-                    ("Analyst", "Compare evidence"),
-                    ("Writer", "Write report"),
-                )
+                {"agentId": bridge.id(name), "task": task_desc} for name, task_desc in route_steps
             ],
         )
 
@@ -290,7 +391,17 @@ def run_research(
         )
         timings["writer"] = round(time.perf_counter() - t_w, 2)
         traces["writer"] = body
-        notify("writer", "done", f"Rapor hazır ({timings['writer']:.1f} sn).")
+        notify(
+            "writer",
+            "done",
+            f"{'İlk taslak' if use_critic else 'Rapor'} hazır ({timings['writer']:.1f} sn).",
+        )
+
+        review: dict[str, Any] = {}
+        if use_critic:
+            body, review = _critique_and_revise(
+                bridge, llm, topic, body, results, lang, opts, notify, timings, traces
+            )
 
         reference_list = format_references(results, numbered=True)
         heading = (
@@ -311,6 +422,7 @@ def run_research(
             tone=opts.tone,
             target_words=opts.target_words,
             focus_note=opts.focus_note,
+            review=review,
         )
     finally:
         bridge.emit("run_done")

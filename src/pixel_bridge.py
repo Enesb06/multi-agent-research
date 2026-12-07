@@ -72,7 +72,13 @@ class PixelBridge:
     def id(self, name: str) -> str | None:
         return self.agents.get(name.casefold())
 
+    def has(self, name: str) -> bool:
+        """True if Pixel Office knows an agent with this name (Critic is optional there)."""
+        return self.id(name) is not None
+
     def begin(self, name: str, task: str, from_name: str | None = None) -> None:
+        if not self.has(name):
+            return
         self.emit(
             "agent_start",
             agentId=self.id(name),
@@ -81,6 +87,8 @@ class PixelBridge:
         )
 
     def finish(self, name: str, result: str) -> None:
+        if not self.has(name):
+            return
         self.emit(
             "agent_done",
             agentId=self.id(name),
@@ -89,6 +97,8 @@ class PixelBridge:
         )
 
     def fail(self, name: str, error: Exception | str) -> None:
+        if not self.has(name):
+            return
         self.emit(
             "agent_error",
             agentId=self.id(name),

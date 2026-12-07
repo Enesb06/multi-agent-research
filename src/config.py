@@ -15,6 +15,9 @@ FETCH_PAGES = int(os.getenv("FETCH_PAGES", "3"))            # 0 = kapalı, sadec
 FETCH_TIMEOUT = int(os.getenv("FETCH_TIMEOUT", "8"))        # sayfa başına saniye
 PAGE_EXCERPT_CHARS = int(os.getenv("PAGE_EXCERPT_CHARS", "1800"))  # kaynak başına LLM'e giden maks. karakter
 
+# Critic ajanı kaynakları kısa görür (bağlam penceresi taşmasın)
+CRITIC_SOURCE_CHARS = int(os.getenv("CRITIC_SOURCE_CHARS", "700"))
+
 PIXEL_OFFICE_API_URL = os.getenv("PIXEL_OFFICE_API_URL", "http://127.0.0.1:8787")
 PIXEL_OFFICE_WEB_URL = os.getenv("PIXEL_OFFICE_WEB_URL", "http://localhost:5173")
 

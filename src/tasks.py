@@ -253,3 +253,66 @@ def create_write_task(
         agent=agent,
         context=context,
     )
+
+def create_critic_task(
+    agent: Agent,
+    topic: str,
+    report: str,
+    sources: str,
+    known_issues: list[str] | None = None,
+    language: str = "English",
+    options: ReportOptions | None = None,
+) -> Task:
+    opts = _resolve_options(language, options)
+    known = ""
+    if known_issues:
+        known = "Already detected automatically (do not repeat):\n" + "\n".join(f"- {i}" for i in known_issues) + "\n"
+    description = (
+        f"Topic: {topic}\n"
+        f"Sources:\n{sources}\n\n"
+        f"Report to check:\n{report}\n\n"
+        f"{known}"
+        "Compare the report with the sources. Flag ONLY: (a) a claim the sources do not support, "
+        "(b) a number, name or date that is not in the sources, (c) a [n] citation whose source "
+        "does not say that, (d) an overgeneralization. Ignore style and wording. "
+        "Report at most 5 of the most serious problems. "
+        "Write each problem on ONE line in exactly this format:\n"
+        "ISSUE: \"<the exact sentence from the report>\" | REASON: <why it is unsupported> | FIX: remove, soften, or cite [n]\n"
+        "If every claim is supported, answer with exactly: NO_ISSUES\n"
+        f"Keep REASON and FIX in {opts.language}. Do not rewrite the report."
+    )
+    return Task(
+        description=description,
+        expected_output="Either NO_ISSUES or up to 5 lines starting with 'ISSUE:'",
+        agent=agent,
+    )
+
+
+def create_revise_task(
+    agent: Agent,
+    topic: str,
+    report: str,
+    issues: list[str],
+    sources: str,
+    language: str = "English",
+    options: ReportOptions | None = None,
+) -> Task:
+    opts = _resolve_options(language, options)
+    issue_block = "\n".join(f"- {i}" for i in issues)
+    description = (
+        f"Topic: {topic}\n"
+        f"Sources:\n{sources}\n\n"
+        f"Current report:\n{report}\n\n"
+        f"A fact-checker found these problems:\n{issue_block}\n\n"
+        "Rewrite the report fixing ONLY these problems: remove the unsupported statement, soften it "
+        "to what the sources really say, or add the correct [n] citation if a source supports it. "
+        "Keep every section heading, the section order, the tone and roughly the same length. "
+        "Do NOT add new claims or new sources. Do not write a Sources section. "
+        "Output the complete corrected report only, with no introduction or comments. "
+        f"{_lang_rule(opts.language)}"
+    )
+    return Task(
+        description=description,
+        expected_output=f"The complete corrected report in {opts.language}",
+        agent=agent,
+    )

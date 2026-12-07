@@ -17,6 +17,7 @@ from src.ui import (
     render_header,
     render_metadata_bar,
     render_pipeline_stepper,
+    render_review_panel,
     render_sources,
     render_visual_analytics,
 )
@@ -64,6 +65,7 @@ def _load_history_record(record: dict) -> None:
         tone=record.get("tone", "academic"),
         target_words=int(record.get("target_words", 500)),
         focus_note=record.get("focus_note", ""),
+        review=record.get("review", {}),
     )
     st.session_state["topic_input"] = record.get("topic", "")
     st.session_state.pop("saved_pdf_path", None)
@@ -89,6 +91,11 @@ with st.sidebar:
     use_subqueries = st.checkbox(
         "Planner alt sorularıyla derin ara",
         value=True,
+    )
+    use_critic = st.checkbox(
+        "Critic ajanı: raporu kaynaklarla denetle",
+        value=True,
+        help="Writer'dan sonra 5. ajan raporu kaynaklarla karşılaştırır; sorun bulursa Writer bir tur düzeltir (+1-2 dk).",
     )
     st.caption(f"Aktif LLM: `{OLLAMA_MODEL}`")
 
@@ -208,6 +215,7 @@ if start_clicked and topic.strip():
         "researcher": "pending",
         "analyst": "pending",
         "writer": "pending",
+        **({"critic": "pending"} if use_critic else {}),
     }
     stepper_slot = st.empty()
     stepper_slot.markdown(render_pipeline_stepper(step_states), unsafe_allow_html=True)
@@ -234,6 +242,7 @@ if start_clicked and topic.strip():
             report_options=options,
             on_warning=st.warning,
             on_step=_on_step,
+            use_critic=use_critic,
         )
         stepper_slot.markdown(
             render_pipeline_stepper(step_states, output.step_timings),
@@ -254,6 +263,7 @@ if start_clicked and topic.strip():
                 "tone": output.tone,
                 "target_words": output.target_words,
                 "focus_note": output.focus_note,
+                "review": output.review,
             }
         )
     except Exception as exc:
@@ -279,6 +289,7 @@ if result is not None:
     )
 
     with tab_report:
+        render_review_panel(result.review)
         with st.container(border=True):
             st.markdown(result.body)
 

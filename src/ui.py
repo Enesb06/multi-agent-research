@@ -600,6 +600,7 @@ html, body, [class*="css"] { font-family: 'IBM Plex Sans', -apple-system, BlinkM
 .dots i:nth-child(2) { animation-delay: .2s; }
 .dots i:nth-child(3) { animation-delay: .4s; }
 
+.net-track.n5 { grid-template-columns: 1fr 44px 1fr 44px 1fr 44px 1fr 44px 1fr; }
 .net-link {
   position: relative;
   height: 2px;
@@ -621,7 +622,7 @@ html, body, [class*="css"] { font-family: 'IBM Plex Sans', -apple-system, BlinkM
 @media (max-width: 640px) {
   .hero { padding: 1.4rem 1.2rem; }
   .hero .editorial-title { font-size: 1.8rem; }
-  .net-track { grid-template-columns: 1fr; }
+  .net-track, .net-track.n5 { grid-template-columns: 1fr; }
   .net-link {
     width: 2px; height: 26px;
     margin: .3rem auto;
@@ -631,6 +632,22 @@ html, body, [class*="css"] { font-family: 'IBM Plex Sans', -apple-system, BlinkM
   .net-link.active { background: rgba(245,185,58,.35); }
   .net-link.active::after { top: 0; left: -3px; animation: travelV 1.1s ease-in-out infinite; }
 }
+
+/* Critic denetim kartı */
+.review-card {
+  background: #FFFFFF;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
+  border-radius: 10px;
+  padding: .8rem 1rem;
+  margin-bottom: .8rem;
+  font-size: .92rem;
+  line-height: 1.5;
+}
+.review-card.warn { border-left-color: var(--signal); }
+.review-card.bad { border-left-color: #DC2626; }
+.review-card b { font-family: 'Bricolage Grotesque', 'IBM Plex Sans', sans-serif; }
+.review-card small { display: block; color: var(--ink-muted); margin-top: .2rem; }
 
 /* Sakinleştirme: her karta animasyon/hover-zıplama yok; hareket sadece anlam taşıyan yerde */
 .source-card, .viz-card { animation: none; }
@@ -652,6 +669,7 @@ _STEP_META = (
     ("analyst", "3. Analyst", "Bulguları kıyaslar"),
     ("writer", "4. Writer", "Raporu yazar"),
 )
+_CRITIC_META = ("critic", "5. Critic", "Kaynaklarla denetler")
 
 
 def apply_editorial_theme() -> None:
@@ -695,6 +713,7 @@ _NODE_ICONS = {
     "researcher": '<circle cx="11" cy="11" r="6"/><path d="M16 16l5 5"/>',
     "analyst": '<path d="M5 20V10M12 20V4M19 20v-7"/>',
     "writer": '<path d="M4 20l1-4L16 5l3 3L8 19l-4 1z"/><path d="M14 7l3 3"/>',
+    "critic": '<path d="M12 3l7 3v5c0 5-3.5 8-7 10-3.5-2-7-5-7-10V6l7-3z"/><path d="M9 12l2 2 4-4"/>',
 }
 
 
@@ -703,8 +722,9 @@ def render_pipeline_stepper(
     timings: dict[str, float] | None = None,
 ) -> str:
     """Return animated HTML for the live 4-agent network (dark panel)."""
+    meta = _STEP_META + ((_CRITIC_META,) if "critic" in statuses else ())
     state_labels = {"pending": "Bekliyor", "running": "Çalışıyor", "done": "Tamam", "error": "Hata"}
-    keys = [k for k, _, _ in _STEP_META]
+    keys = [k for k, _, _ in meta]
     states = [statuses.get(k, "pending") for k in keys]
     done_n = states.count("done")
     running_n = states.count("running")
@@ -718,13 +738,13 @@ def render_pipeline_stepper(
         sub = "4 ajan görevini tamamladı" + (f" · toplam {total:.1f} sn" if total else "")
     elif running_n:
         idx = states.index("running")
-        headline = f"{_STEP_META[idx][1].split('. ', 1)[-1]} çalışıyor"
-        sub = _STEP_META[idx][2]
+        headline = f"{meta[idx][1].split('. ', 1)[-1]} çalışıyor"
+        sub = meta[idx][2]
     else:
         headline, sub = "Ekip hazırlanıyor", "Ajanlar sırayla çalışacak."
 
     parts = []
-    for i, (key, title, role) in enumerate(_STEP_META):
+    for i, (key, title, role) in enumerate(meta):
         state = states[i]
         label = escape(state_labels.get(state, state))
         if state == "done" and timings and key in timings:
@@ -751,7 +771,7 @@ def render_pipeline_stepper(
         '<div class="net">'
         f'<div class="net-bar"><span style="width:{progress:.0f}%"></span></div>'
         f'<div class="net-headline">{escape(headline)}<small>{escape(sub)}</small></div>'
-        f'<div class="net-track">{"".join(parts)}</div>'
+        f'<div class="net-track{" n5" if len(keys) == 5 else ""}">{"".join(parts)}</div>'
         '</div>'
     )
 
@@ -813,6 +833,53 @@ def render_sources(sources: list[dict]) -> None:
         )
 
 
+def render_review_panel(review: dict) -> None:
+    """Show what the Critic found and what the Writer changed (no-op if Critic was off)."""
+    if not review or not review.get("enabled"):
+        return
+
+    issues = int(review.get("issues", 0))
+    removed = review.get("removed_citations") or []
+    note = review.get("note", "")
+
+    if review.get("error"):
+        tone, head = "bad", "Critic çalıştırılamadı"
+        detail = "Rapor ilk taslak olarak korundu."
+    elif issues == 0:
+        tone, head = "", "Critic raporu kaynaklarla karşılaştırdı: sorun bulunmadı"
+        detail = ""
+    elif review.get("revised"):
+        tone, head = "", f"Critic {issues} sorun buldu, Writer raporu düzeltti"
+        detail = "Aşağıdaki rapor revize edilmiş sürümdür."
+    elif removed and not note:
+        tone, head = "", "Critic desteksiz iddia bulmadı"
+        detail = ""
+    else:
+        tone, head = "warn", f"Critic {issues} sorun buldu"
+        detail = note or "Revizyon uygulanmadı; rapor ilk taslaktır."
+
+    if removed:
+        nums = ", ".join(f"[{n}]" for n in removed)
+        extra = f"Var olmayan kaynak atıfları otomatik silindi: {nums}"
+        detail = f"{detail} {extra}".strip()
+
+    st.markdown(
+        f'<div class="review-card {tone}"><b>{escape(head)}</b>'
+        + (f"<small>{escape(detail)}</small>" if detail else "")
+        + "</div>",
+        unsafe_allow_html=True,
+    )
+
+    issue_list = review.get("issue_list") or []
+    if issue_list:
+        with st.expander(f"Critic'in bulguları ({len(issue_list)})", expanded=False):
+            for item in issue_list:
+                st.markdown(f"- {item}")
+    if review.get("draft"):
+        with st.expander("İlk taslak (revizyon öncesi)", expanded=False):
+            st.markdown(review["draft"])
+
+
 def render_agent_traces(traces: dict[str, str]) -> None:
     if not traces:
         st.info("Bu kayıt için ajan ara çıktısı bulunmuyor.")
@@ -823,6 +890,7 @@ def render_agent_traces(traces: dict[str, str]) -> None:
         ("search_queries", "Web'de Aranan Sorgular", True),
         ("researcher", "2. Researcher — Çıkarılan Kanıtlar", False),
         ("analyst", "3. Analyst — Eleştirel Analiz", False),
+        ("critic", "5. Critic — Ham Denetim Çıktısı", False),
     )
     for key, title, expanded in sections:
         content = traces.get(key)
@@ -884,6 +952,8 @@ def render_visual_analytics(
             ("researcher", "Researcher", "#2B6CB0"),
             ("analyst", "Analyst", "#4A5568"),
             ("writer", "Writer", "#15803D"),
+            ("critic", "Critic", "#B45309"),
+            ("revision", "Revizyon", "#0B5E58"),
         )
         present = [(lbl, timings[k], clr) for k, lbl, clr in stage_defs if k in timings]
         if not present and timings:

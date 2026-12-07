@@ -46,3 +46,16 @@ def create_writer_agent(llm: LLM | None = None) -> Agent:
         verbose=False,
         allow_delegation=False,
     )
+
+def create_critic_agent(llm: LLM | None = None) -> Agent:
+    return Agent(
+        role="Critic",
+        goal="Fact-check a report against the supplied sources and flag every unsupported claim",
+        backstory=(
+            "A strict, skeptical fact-checker. Verifies each claim, number, name and "
+            "citation against the sources, never adds new facts, never praises."
+        ),
+        llm=llm or get_llm(),
+        verbose=False,
+        allow_delegation=False,
+    )
