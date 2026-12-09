@@ -69,11 +69,11 @@ multi-agent-workspace/
 Ollama'yı https://ollama.com adresinden kurun. Ardından PowerShell veya VS Code terminalinde:
 
 ```powershell
-ollama pull qwen3.5:4b-q4_K_M
+ollama pull qwen2.5:3b
 ollama list
 ```
 
-Listede `qwen3.5:4b-q4_K_M` görünüyorsa model indirilmiştir.
+Listede `qwen2.5:3b` görünüyorsa model indirilmiştir.
 
 Modeli değiştirmek isterseniz Pixel Office içindeki ajan ayarlarında kullandığınız model adını da değiştirmeniz gerekir. Daha düşük donanımlı bilgisayarlarda daha küçük bir model tercih edilebilir.
 
@@ -143,9 +143,9 @@ Pixel Office'un **Modeller** bölümünde Ollama sağlayıcısını aşağıdaki
 | Tür | OpenAI-compatible |
 | Base URL | `http://localhost:11434/v1` |
 | API Key | `ollama` |
-| Model | `qwen3.5:4b-q4_K_M` |
+| Model | `qwen2.5:3b` |
 
-Ardından **Equipo / Ekip** bölümünde Planner, Researcher, Analyst ve Writer ajanlarının sağlayıcısını `Ollama Local`, modelini de `qwen3.5:4b-q4_K_M` olarak seçip kaydedin.
+Ardından **Equipo / Ekip** bölümünde Planner, Researcher, Analyst ve Writer ajanlarının sağlayıcısını `Ollama Local`, modelini de `qwen2.5:3b` olarak seçip kaydedin.
 
 Pixel Office sürümüne göre ayar ekranındaki alan adları farklı görünebilir. Ollama'nın bilgisayarınızda çalıştığından emin olun.
 
@@ -178,7 +178,7 @@ Uygulamaları kapatmak için ilgili terminal pencerelerinde `Ctrl + C` tuşları
 
 ```powershell
 ollama list
-ollama pull qwen3.5:4b-q4_K_M
+ollama pull qwen2.5:3b
 ```
 
 Model adının Pixel Office'taki model alanıyla birebir aynı olduğundan emin olun.
