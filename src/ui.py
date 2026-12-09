@@ -823,11 +823,12 @@ def render_sources(sources: list[dict]) -> None:
         href = item.get("href") or "#"
         body = (item.get("body") or "").strip()
         domain = urlparse(href).netloc.removeprefix("www.") or "web"
+        read_label = "tam metin okundu" if item.get("page_fetched") else "yalnızca arama özeti"
         st.markdown(
             f'<div class="source-card">'
             f'<div class="source-top">'
             f'<span class="source-index">[{idx}]</span>'
-            f'<span class="source-domain">{escape(domain)}</span>'
+            f'<span class="source-domain">{escape(domain)} · {read_label}</span>'
             f'</div>'
             f'<a class="source-title" href="{escape(href)}" target="_blank">{escape(title)}</a>'
             f'<p class="source-snippet">{escape(body)}</p>'
@@ -851,9 +852,13 @@ def render_review_panel(review: dict) -> None:
     elif issues == 0:
         tone, head = "", "Critic raporu kaynaklarla karşılaştırdı: sorun bulunmadı"
         detail = ""
-    elif review.get("revised"):
+    elif review.get("revised") and not review.get("unresolved"):
         tone, head = "", f"Critic {issues} sorun buldu, Writer raporu düzeltti"
         detail = "Aşağıdaki rapor revize edilmiş sürümdür."
+    elif review.get("revised"):
+        left = len(review.get("unresolved") or [])
+        tone, head = "warn", f"Critic {issues} sorun buldu, {left} tanesi düzeltilemedi"
+        detail = "Rapor revize edildi ama işaretlenen bazı cümleler hâlâ duruyor; aşağıda listelendi."
     elif removed and not note:
         tone, head = "", "Critic desteksiz iddia bulmadı"
         detail = ""
@@ -865,6 +870,14 @@ def render_review_panel(review: dict) -> None:
         nums = ", ".join(f"[{n}]" for n in removed)
         extra = f"Var olmayan kaynak atıfları otomatik silindi: {nums}"
         detail = f"{detail} {extra}".strip()
+    auto_removed = review.get("auto_removed") or []
+    if auto_removed:
+        detail = f"{detail} Kaynakta geçmeyen sayı içeren {len(auto_removed)} cümle kodla silindi.".strip()
+    if review.get("followup_sources"):
+        detail = (
+            f"{detail} Researcher, Critic'in önerdiği sorgularla "
+            f"{review['followup_sources']} yeni kaynak buldu."
+        ).strip()
 
     st.markdown(
         f'<div class="review-card {tone}"><b>{escape(head)}</b>'
@@ -878,6 +891,20 @@ def render_review_panel(review: dict) -> None:
         with st.expander(f"Critic'in bulguları ({len(issue_list)})", expanded=False):
             for item in issue_list:
                 st.markdown(f"- {item}")
+    unresolved = review.get("unresolved") or []
+    if unresolved:
+        with st.expander(f"Düzeltilemeyen bulgular ({len(unresolved)})", expanded=False):
+            for item in unresolved:
+                st.markdown(f"- {item}")
+    if auto_removed:
+        with st.expander(f"Kodla silinen cümleler ({len(auto_removed)})", expanded=False):
+            for item in auto_removed:
+                st.markdown(f"- {item}")
+    dismissed = review.get("dismissed") or []
+    if dismissed:
+        with st.expander(f"Elenen Critic bulguları ({len(dismissed)})", expanded=False):
+            for item in dismissed:
+                st.markdown(f"- *{item.get('reason', '')}*: {item.get('issue', '')}")
     if review.get("draft"):
         with st.expander("İlk taslak (revizyon öncesi)", expanded=False):
             st.markdown(review["draft"])
@@ -894,6 +921,7 @@ def render_agent_traces(traces: dict[str, str]) -> None:
         ("researcher", "2. Researcher — Çıkarılan Kanıtlar", False),
         ("analyst", "3. Analyst — Eleştirel Analiz", False),
         ("critic", "5. Critic — Ham Denetim Çıktısı", False),
+        ("followup", "Critic → Researcher — Ek Kanıt Araması", False),
     )
     for key, title, expanded in sections:
         content = traces.get(key)

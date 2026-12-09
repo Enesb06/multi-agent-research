@@ -179,3 +179,278 @@ def _listify_findings(text: str, language: str) -> str:
 def polish_report(text: str, language: str = "English") -> str:
     """Başlıkları düzelt + Bulgular'ı numaralı listeye çevir (deterministik, LLM yok)."""
     return _listify_findings(normalize_headings(text), language)
+
+# ================================================================ Critic doğrulama yardımcıları
+# Aşağıdaki fonksiyonlar da LLM çağırmaz. Kayıtlı bir çıktıda rapor, kaynağı "beşte biri"
+# derken "%50'den fazlası" yazmış ve Critic bunu kaçırmıştı; tersine kaynakta birebir geçen
+# cümleleri "desteksiz" diye işaretlemişti. Kodla kontrol edilebilen her şey burada.
+
+_SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+(?=[\"'(*A-ZÇĞİÖŞÜ0-9])")
+_LIST_PREFIX = re.compile(r"^\s*(?:\d+[.)]|[-*•+])\s+")
+_BOLD_TITLE = re.compile(r"^\*\*[^*]{1,120}\*\*\s*:?\s*")
+_CITE_TAIL = re.compile(r"\(\s*(?:Kaynak|Source|Kaynaklar|Sources)?\s*(\[[\d,;\s\]\[]+\])\s*\)", re.IGNORECASE)
+# %50, 50%, % 12,5, 1.200, 2025, 3.5
+_NUMBER = re.compile(r"%\s?\d+(?:[.,]\d+)*|\d+(?:[.,]\d+)*\s?%|\d+(?:[.,]\d+)*")
+_WORD = re.compile(r"[^\W\d_]{3,}", re.UNICODE)
+_STEM = 5
+
+_FOLD_FULL = {**_FOLD, **{ord(a): b for a, b in zip("âÂîÎûÛ", "aaiiuu")}}
+
+_CONTENT_STOP = {
+    "bir", "bu", "şu", "ve", "ile", "için", "olan", "olarak", "gibi", "daha", "çok", "ise",
+    "de", "da", "ki", "ne", "her", "bazı", "tüm", "kadar", "göre", "üzere", "ayrıca",
+    "the", "and", "for", "that", "with", "this", "from", "are", "was", "were", "has",
+    "have", "its", "their", "which", "also", "into", "than", "more", "such",
+}
+
+
+def _fold_full(text: str) -> str:
+    return text.translate(_FOLD_FULL).casefold()
+
+
+def _norm_sentence(text: str) -> str:
+    text = re.sub(r"[*_`]", "", text)
+    text = _CITE_TAIL.sub("", text)
+    text = _CITATION_GROUP.sub("", text)
+    text = re.sub(r"\s+", " ", _fold_full(text))
+    return text.strip(" .,:;\"'“”")
+
+
+def _number_forms(token: str) -> set[str]:
+    """'%12,5' -> {'12,5', '12.5', '125'}; '1.200' -> {'1.200', '1,200', '1200'}."""
+    core = token.replace("%", "").replace(" ", "")
+    forms = {core, core.replace(",", "."), core.replace(".", ","), re.sub(r"[.,]", "", core)}
+    return {f for f in forms if f}
+
+
+def _numbers_in(text: str) -> set[str]:
+    found: set[str] = set()
+    for m in _NUMBER.finditer(text):
+        found |= _number_forms(m.group(0))
+    return found
+
+
+def _is_checkable_number(token: str) -> bool:
+    """Single digits ('3 bulgu') are too often written as words in sources; skip them."""
+    if "%" in token:
+        return True
+    digits = re.sub(r"\D", "", token)
+    return len(digits) >= 2
+
+
+def split_claims(report: str) -> list[tuple[str, list[int]]]:
+    """Split a report into (sentence, cited source numbers).
+
+    A sentence without its own [n] inherits the citations of its line, because the
+    Writer puts one '(Kaynak [n])' at the end of each finding.
+    Headings are skipped.
+    """
+    claims: list[tuple[str, list[int]]] = []
+    for raw in report.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        line_cites = [int(n) for g in _CITATION_GROUP.findall(line) for n in re.findall(r"\d+", g)]
+        content = _BOLD_TITLE.sub("", _LIST_PREFIX.sub("", line))
+        content = _CITE_TAIL.sub("", content).strip()
+        for sentence in _SENTENCE_SPLIT.split(content):
+            sentence = sentence.strip()
+            if len(sentence) < 8:
+                continue
+            own = [int(n) for g in _CITATION_GROUP.findall(sentence) for n in re.findall(r"\d+", g)]
+            claims.append((sentence, own or line_cites))
+    return claims
+
+
+def unsupported_numbers(
+    report: str,
+    source_texts: list[str],
+    topic: str = "",
+    language: str = "English",
+) -> list[str]:
+    """Issues for numbers/percentages/years in the report that the cited sources do not contain.
+
+    `source_texts[i]` is the full text we have for source [i+1]. A sentence with no
+    citation is checked against all sources. Numbers that appear in the topic itself
+    (e.g. '2026') are not flagged. Returns Critic-format issue strings.
+    """
+    turkish = language == "Turkish"
+    topic_numbers = _numbers_in(topic)
+    source_numbers = [_numbers_in(t) for t in source_texts]
+    all_numbers = set().union(*source_numbers) if source_numbers else set()
+
+    issues: list[str] = []
+    for sentence, cites in split_claims(report):
+        clean = _CITATION_GROUP.sub(" ", sentence)
+        valid = [n for n in cites if 1 <= n <= len(source_texts)]
+        pool = set().union(*(source_numbers[n - 1] for n in valid)) if valid else all_numbers
+        missing = []
+        for m in _NUMBER.finditer(clean):
+            token = m.group(0).strip()
+            if not _is_checkable_number(token):
+                continue
+            forms = _number_forms(token)
+            if forms & topic_numbers or forms & pool:
+                continue
+            missing.append(token)
+        if not missing:
+            continue
+        where = ", ".join(f"[{n}]" for n in valid) if valid else ("hiçbir kaynakta" if turkish else "any source")
+        nums = ", ".join(dict.fromkeys(missing))
+        reason = (
+            f"{nums} {where} kaynağında geçmiyor (kod kontrolü)" if turkish and valid
+            else f"{nums} {where} geçmiyor (kod kontrolü)" if turkish
+            else f"{nums} not found in {where} (code check)"
+        )
+        issues.append(f'"{sentence}" | REASON: {reason} | FIX: remove or correct the number')
+    return issues
+
+
+# ---------------------------------------------------------------- Critic çıktısını süzme
+_ISSUE_SENTENCE = re.compile(r'^\s*["“](.+?)["”]\s*(?:\||$)')
+_ISSUE_QUERY = re.compile(r"\|\s*QUERY\s*:\s*(.+?)\s*(?:\||$)", re.IGNORECASE)
+
+
+def issue_sentence(issue: str) -> str:
+    """The quoted report sentence at the start of an issue line ('' if none)."""
+    m = _ISSUE_SENTENCE.match(issue)
+    return m.group(1).strip() if m else ""
+
+
+def issue_query(issue: str) -> str:
+    """The follow-up search query the Critic suggested ('' if none / NONE)."""
+    m = _ISSUE_QUERY.search(issue)
+    if not m:
+        return ""
+    q = m.group(1).strip().strip("\"'“”")
+    return "" if q.upper() in {"NONE", "YOK", "-", ""} else q[:150]
+
+
+def find_in_report(sentence: str, report: str, min_ratio: float = 0.85) -> str:
+    """Return the report sentence that `sentence` quotes ('' if the quote is not in the report).
+
+    Small models often 'quote' a sentence that is not actually in the report. Exact
+    (normalised) containment wins; otherwise the closest sentence above `min_ratio`.
+    """
+    from difflib import SequenceMatcher
+
+    target = _norm_sentence(sentence)
+    if not target:
+        return ""
+    best, best_ratio = "", 0.0
+    for candidate, _ in split_claims(report):
+        norm = _norm_sentence(candidate)
+        if not norm:
+            continue
+        if target == norm or (len(target) > 25 and (target in norm or norm in target)):
+            return candidate
+        ratio = SequenceMatcher(None, target, norm).ratio()
+        if ratio > best_ratio:
+            best, best_ratio = candidate, ratio
+    return best if best_ratio >= min_ratio else ""
+
+
+def _content_stems(text: str) -> set[str]:
+    words = (_fold_full(w) for w in _WORD.findall(text))
+    stop = {_fold_full(w) for w in _CONTENT_STOP}
+    return {w[:_STEM] for w in words if w not in stop}
+
+
+def support_overlap(sentence: str, source: str) -> float:
+    """Share of the sentence's content-word stems that also occur in the source (0-1)."""
+    stems = _content_stems(_CITATION_GROUP.sub(" ", sentence))
+    if not stems:
+        return 0.0
+    return len(stems & _content_stems(source)) / len(stems)
+
+
+def triage_issues(
+    issues: list[str],
+    report: str,
+    source_texts: list[str],
+    language: str = "English",
+    overlap_threshold: float = 0.8,
+) -> tuple[list[str], list[dict[str, str]]]:
+    """Split Critic issues into (kept, dismissed).
+
+    Dismissed when (a) the quoted sentence is not in the report at all, or
+    (b) the sentence's wording is almost entirely contained in the source it cites
+    — a likely false alarm. Kept issues are rewritten to quote the real report
+    sentence so the Writer (and the later check) can find it.
+    """
+    turkish = language == "Turkish"
+    claims = dict(split_claims(report))
+    kept: list[str] = []
+    dismissed: list[dict[str, str]] = []
+    for issue in issues:
+        quoted = issue_sentence(issue)
+        if not quoted:
+            kept.append(issue)
+            continue
+        actual = find_in_report(quoted, report)
+        if not actual:
+            dismissed.append({
+                "issue": issue,
+                "reason": "alıntılanan cümle raporda yok" if turkish else "quoted sentence is not in the report",
+            })
+            continue
+        cites = [n for n in claims.get(actual, []) if 1 <= n <= len(source_texts)]
+        cited_text = " ".join(source_texts[n - 1] for n in cites)
+        has_numbers = any(_is_checkable_number(m.group(0)) for m in _NUMBER.finditer(_CITATION_GROUP.sub(" ", actual)))
+        if (
+            cited_text
+            and not has_numbers  # sayılı cümleleri unsupported_numbers kontrol eder
+            and len(_content_stems(actual)) >= 5
+            and support_overlap(actual, cited_text) >= overlap_threshold
+        ):
+            dismissed.append({
+                "issue": issue,
+                "reason": (
+                    "cümle kaynak metniyle büyük ölçüde örtüşüyor (muhtemel yanlış alarm)" if turkish
+                    else "sentence closely matches its cited source (likely false alarm)"
+                ),
+            })
+            continue
+        kept.append(issue.replace(quoted, actual, 1) if quoted != actual else issue)
+    return kept, dismissed
+
+
+# ---------------------------------------------------------------- revizyon doğrulama
+def unresolved_issues(issues: list[str], revised: str) -> list[str]:
+    """Issues whose flagged sentence is still (almost) unchanged in the revised report."""
+    left = []
+    for issue in issues:
+        sentence = issue_sentence(issue)
+        if sentence and find_in_report(sentence, revised, min_ratio=0.93):
+            left.append(issue)
+    return left
+
+
+def remove_sentences(report: str, sentences: list[str]) -> tuple[str, list[str]]:
+    """Delete the given sentences from the report (used for code-detected problems).
+
+    A finding whose text becomes empty (only its bold title / citation left) is
+    dropped as a whole. Returns (new report, sentences actually removed).
+    """
+    removed: list[str] = []
+    text = report
+    for sentence in sentences:
+        actual = find_in_report(sentence, text, min_ratio=0.93)
+        if not actual:
+            continue
+        idx = text.find(actual)
+        if idx < 0:
+            continue
+        end = idx + len(actual)
+        while end < len(text) and text[end] in " \t":
+            end += 1
+        text = text[:idx] + text[end:]
+        removed.append(actual)
+
+    lines = []
+    for line in text.splitlines():
+        core = _CITE_TAIL.sub("", _BOLD_TITLE.sub("", _LIST_PREFIX.sub("", line.strip()))).strip(" :.")
+        if line.strip() and _LIST_PREFIX.match(line) and not core:
+            continue  # içi boşalan madde
+        lines.append(re.sub(r"[ \t]{2,}", " ", line).rstrip())
+    return "\n".join(lines), removed

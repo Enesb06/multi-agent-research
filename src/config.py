@@ -8,6 +8,16 @@ OLLAMA_MODEL = os.getenv("OLLAMA_MODEL","ollama/qwen2.5:3b")
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
 LLM_TEMPERATURE = float(os.getenv("LLM_TEMPERATURE", "0.3"))
 
+# Ajan bazında model seçimi. Boş bırakılırsa OLLAMA_MODEL kullanılır.
+# Critic'in Writer ile aynı modeli kullanması denetimin değerini düşürür; makine
+# kaldırıyorsa farklı bir model verin (ör. CRITIC_MODEL=ollama/llama3.2:3b veya ollama/qwen2.5:7b).
+WRITER_MODEL = os.getenv("WRITER_MODEL") or OLLAMA_MODEL
+CRITIC_MODEL = os.getenv("CRITIC_MODEL") or OLLAMA_MODEL
+
+# Critic -> Researcher geri besleme döngüsü: Critic'in önerdiği en fazla N sorgu ile ek arama.
+FOLLOWUP_QUERIES = int(os.getenv("FOLLOWUP_QUERIES", "2"))      # 0 = döngü kapalı
+FOLLOWUP_RESULTS = int(os.getenv("FOLLOWUP_RESULTS", "2"))      # sorgu başına ek kaynak
+
 MAX_SEARCH_RESULTS = int(os.getenv("MAX_SEARCH_RESULTS", "6"))
 
 # Sayfa içeriği çekme (trafilatura): ilk N sonucun gövde metni okunur.

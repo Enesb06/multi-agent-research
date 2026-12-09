@@ -5,7 +5,13 @@ Run: python -m streamlit run app_pixel.py
 
 import streamlit as st
 
-from src.config import MAX_SEARCH_RESULTS, OLLAMA_MODEL, PIXEL_OFFICE_WEB_URL
+from src.config import (
+    CRITIC_MODEL,
+    MAX_SEARCH_RESULTS,
+    OLLAMA_MODEL,
+    PIXEL_OFFICE_WEB_URL,
+    WRITER_MODEL,
+)
 from src.crew import ResearchOutput, run_research
 from src.history import clear_history, list_history, save_history
 from src.pdf_report import make_pdf, save_pdf
@@ -67,6 +73,7 @@ def _load_history_record(record: dict) -> None:
         target_words=int(record.get("target_words", 500)),
         focus_note=record.get("focus_note", ""),
         review=record.get("review", {}),
+        pages_read=int(record.get("pages_read", 0)),
     )
     st.session_state["topic_input"] = record.get("topic", "")
     st.session_state.pop("saved_pdf_path", None)
@@ -99,6 +106,8 @@ with st.sidebar:
         help="Writer'dan sonra 5. ajan raporu kaynaklarla karşılaştırır; sorun bulursa Writer bir tur düzeltir (+1-2 dk).",
     )
     st.caption(f"Aktif LLM: `{OLLAMA_MODEL}`")
+    if CRITIC_MODEL != OLLAMA_MODEL or WRITER_MODEL != OLLAMA_MODEL:
+        st.caption(f"Writer: `{WRITER_MODEL}` · Critic: `{CRITIC_MODEL}`")
 
     st.divider()
     st.markdown("### Araştırma Geçmişi")
@@ -265,6 +274,7 @@ if start_clicked and topic.strip():
                 "target_words": output.target_words,
                 "focus_note": output.focus_note,
                 "review": output.review,
+                "pages_read": output.pages_read,
             }
         )
     except Exception as exc:
@@ -283,6 +293,11 @@ if result is not None:
         tone=result.tone,
         target_words=result.target_words,
         focus_note=result.focus_note,
+    )
+
+    st.caption(
+        f"{len(result.sources)} kaynağın {result.pages_read} tanesinin tam metni okundu; "
+        "diğerleri yalnızca arama özetiyle kullanıldı."
     )
 
     tab_report, tab_sources, tab_viz, tab_traces, tab_raw = st.tabs(

@@ -15,21 +15,43 @@ from src.agents import (
     create_researcher_agent,
     create_writer_agent,
 )
-from src.config import CRITIC_SOURCE_CHARS, MAX_SEARCH_RESULTS, get_llm
+from src.config import (
+    CRITIC_MODEL,
+    CRITIC_SOURCE_CHARS,
+    FOLLOWUP_QUERIES,
+    FOLLOWUP_RESULTS,
+    MAX_SEARCH_RESULTS,
+    OLLAMA_MODEL,
+    WRITER_MODEL,
+    get_llm,
+)
 from src.pixel_bridge import PixelBridge
-from src.search import enrich_with_page_text, format_references, format_sources, search_web
+from src.search import (
+    count_fetched,
+    enrich_with_page_text,
+    format_references,
+    format_sources,
+    search_web,
+    source_text,
+)
 from src.review import (
     invalid_citations,
-    normalize_headings,
+    issue_query,
+    issue_sentence,
     polish_report,
     parse_issues,
+    remove_sentences,
     strip_invalid_citations,
+    triage_issues,
+    unresolved_issues,
+    unsupported_numbers,
     validate_revision,
 )
 from src.tasks import (
     ReportOptions,
     create_analysis_task,
     create_critic_task,
+    create_followup_research_task,
     create_plan_task,
     create_research_task,
     create_revise_task,
@@ -54,6 +76,8 @@ class ResearchOutput:
     focus_note: str = ""
     # Critic aşamasının özeti: {"enabled", "issues", "issue_list", "revised", "draft", ...}
     review: dict[str, Any] = field(default_factory=dict)
+    # Tam sayfa metni okunabilen kaynak sayısı (geri kalanı yalnızca arama özeti)
+    pages_read: int = 0
 
 
 def _extract_subqueries(topic: str, plan_text: str, max_subqueries: int = 2) -> list[str]:
@@ -162,9 +186,61 @@ def _fit_length(
     return body
 
 
+def _followup_search(
+    bridge: PixelBridge,
+    llm: Any,
+    topic: str,
+    issues: list[str],
+    results: list[dict[str, Any]],
+    lang: str,
+    opts: ReportOptions,
+    notify: Callable[[str, str, str], None],
+    timings: dict[str, float],
+    traces: dict[str, str],
+) -> tuple[list[dict[str, Any]], str, list[str]]:
+    """Critic -> Researcher feedback loop (one round).
+
+    The Critic suggests a search query for each claim it could not verify. The
+    Researcher searches those queries, reads the new sources and reports whether they
+    support the claims. New sources are numbered after the existing ones.
+    Returns (new sources, Researcher notes, queries used).
+    """
+    queries = list(dict.fromkeys(q for q in (issue_query(i) for i in issues) if q))[:FOLLOWUP_QUERIES]
+    if not queries:
+        return [], "", []
+
+    notify("critic", "running", f"Researcher {len(queries)} ek sorguyla kanıt arıyor...")
+    t0 = time.perf_counter()
+    seen = {(r.get("href") or "").strip() for r in results}
+    found = _collect_sources(queries, max_results=len(queries) * FOLLOWUP_RESULTS)
+    new = [r for r in found if (r.get("href") or "").strip() not in seen]
+    if not new:
+        timings["followup"] = round(time.perf_counter() - t0, 2)
+        return [], "", queries
+    new = enrich_with_page_text(new, top_n=min(2, len(new)))
+
+    new_sources = format_sources(new, max_body_chars=CRITIC_SOURCE_CHARS, start=len(results) + 1)
+    researcher = create_researcher_agent(llm)
+    notes = _run_pixel_phase(
+        bridge,
+        name="Researcher",
+        from_name="Critic",
+        label="Verify flagged claims with new sources",
+        agent=researcher,
+        task=create_followup_research_task(
+            researcher, topic, issues, new_sources, language=lang, options=opts
+        ),
+    )
+    timings["followup"] = round(time.perf_counter() - t0, 2)
+    traces["followup"] = "Sorgular:\n" + "\n".join(f"- {q}" for q in queries) + "\n\n" + notes
+    return new, notes, queries
+
+
 def _critique_and_revise(
     bridge: PixelBridge,
     llm: Any,
+    critic_llm: Any,
+    writer_llm: Any,
     topic: str,
     body: str,
     results: list[dict[str, Any]],
@@ -173,35 +249,53 @@ def _critique_and_revise(
     notify: Callable[[str, str, str], None],
     timings: dict[str, float],
     traces: dict[str, str],
-) -> tuple[str, dict[str, Any]]:
+    use_followup: bool = True,
+) -> tuple[str, dict[str, Any], list[dict[str, Any]]]:
     """Critic fact-checks the draft; Writer revises once if problems are found.
 
-    The draft is never lost: if the Critic fails or the revision looks broken
-    (see validate_revision), the original report is kept.
+    Steps (only the Critic, follow-up Researcher and Writer calls use the LLM):
+      1. Code checks: citations to non-existent sources, numbers not in the cited source.
+      2. Critic reviews the report; its issues are triaged by code (quotes that are
+         not in the report and near-verbatim source matches are dismissed).
+      3. Optional feedback loop: Researcher searches the Critic's suggested queries.
+      4. Writer revises; the revision is validated (structure + were the flagged
+         sentences really changed?). Number problems the Writer left are removed by code.
+
+    The draft is never lost: if the Critic fails or the revision looks broken,
+    the original report is kept. Returns (report, review summary, sources incl. new ones).
     """
-    n_sources = len(results)
+    results = list(results)
     turkish = lang == "Turkish"
+    texts = [source_text(r) for r in results]
     review: dict[str, Any] = {
         "enabled": True,
         "issues": 0,
         "issue_list": [],
+        "dismissed": [],
+        "unresolved": [],
+        "auto_removed": [],
+        "followup_queries": [],
+        "followup_sources": 0,
         "revised": False,
         "draft": "",
         "removed_citations": [],
         "note": "",
         "error": "",
     }
-    auto_issues = [
-        (f"Atıf [{n}] geçersiz: yalnızca {n_sources} kaynak var" if turkish
-         else f"Citation [{n}] is invalid: only {n_sources} sources exist")
-        for n in invalid_citations(body, n_sources)
+    citation_issues = [
+        (f"Atıf [{n}] geçersiz: yalnızca {len(results)} kaynak var" if turkish
+         else f"Citation [{n}] is invalid: only {len(results)} sources exist")
+        for n in invalid_citations(body, len(results))
     ]
-    brief_sources = format_sources(results, max_body_chars=CRITIC_SOURCE_CHARS)
+    number_issues = unsupported_numbers(body, texts, topic=topic, language=lang)
+    auto_issues = citation_issues + number_issues
+    issues: list[str] = list(auto_issues)
+    review["issue_list"], review["issues"] = issues, len(issues)
 
     try:
         notify("critic", "running", "Rapor kaynaklarla karşılaştırılıyor...")
         t_c = time.perf_counter()
-        critic = create_critic_agent(llm)
+        critic = create_critic_agent(critic_llm)
         critique = _run_pixel_phase(
             bridge,
             name="Critic",
@@ -209,24 +303,37 @@ def _critique_and_revise(
             label="Fact-check the report",
             agent=critic,
             task=create_critic_task(
-                critic, topic, body, brief_sources,
+                critic, topic, body,
+                format_sources(results, max_body_chars=CRITIC_SOURCE_CHARS),
                 known_issues=auto_issues, language=lang, options=opts,
             ),
         )
         timings["critic"] = round(time.perf_counter() - t_c, 2)
         traces["critic"] = critique
 
-        found = [i for i in parse_issues(critique) if i not in auto_issues]
+        raw = [i for i in parse_issues(critique) if i not in auto_issues]
+        found, dismissed = triage_issues(raw, body, texts, language=lang)
+        review["dismissed"] = dismissed
         issues = auto_issues + found
         review["issue_list"], review["issues"] = issues, len(issues)
 
-        if not found:  # sadece geçersiz atıf varsa kod siler (aşağıda); LLM revizyonuna gerek yok
-            suffix = "; geçersiz atıflar otomatik temizlendi" if auto_issues else ""
-            notify("critic", "done", f"Desteksiz iddia bulunmadı{suffix} ({timings['critic']:.1f} sn).")
+        if not found and not number_issues:
+            pass  # sadece geçersiz atıf varsa kod siler (aşağıda); LLM revizyonuna gerek yok
         else:
+            extra_notes = ""
+            if use_followup and FOLLOWUP_QUERIES > 0:
+                new, notes, queries = _followup_search(
+                    bridge, llm, topic, found, results, lang, opts, notify, timings, traces
+                )
+                review["followup_queries"], review["followup_sources"] = queries, len(new)
+                if new:
+                    results.extend(new)
+                    texts.extend(source_text(r) for r in new)
+                    extra_notes = notes
+
             notify("critic", "running", f"{len(issues)} sorun bulundu; Writer raporu düzeltiyor...")
             t_v = time.perf_counter()
-            writer = create_writer_agent(llm)
+            writer = create_writer_agent(writer_llm)
             revised = _run_pixel_phase(
                 bridge,
                 name="Writer",
@@ -234,7 +341,9 @@ def _critique_and_revise(
                 label="Revise the report",
                 agent=writer,
                 task=create_revise_task(
-                    writer, topic, body, issues, brief_sources, language=lang, options=opts
+                    writer, topic, body, issues,
+                    format_sources(results, max_body_chars=CRITIC_SOURCE_CHARS),
+                    language=lang, options=opts, extra_evidence=extra_notes,
                 ),
             )
             timings["revision"] = round(time.perf_counter() - t_v, 2)
@@ -242,17 +351,41 @@ def _critique_and_revise(
             ok, reason = validate_revision(body, revised)
             if ok:
                 review["draft"], body, review["revised"] = body, revised.strip(), True
-                notify("critic", "done", f"{len(issues)} sorun düzeltildi ({timings['revision']:.1f} sn).")
             else:
                 review["note"] = f"Revizyon reddedildi, ilk taslak korundu: {reason}"
-                notify("critic", "done", review["note"])
     except Exception as exc:  # Critic opsiyoneldir; rapor yine teslim edilir
         review["error"] = str(exc)
         notify("critic", "error", f"Critic çalıştırılamadı, ilk taslak korundu: {exc}")
 
-    body, removed = strip_invalid_citations(body, n_sources)
-    review["removed_citations"] = removed
-    return body, review
+    # Revizyon işaretlenen cümleleri gerçekten değiştirdi mi? (kod kontrolü)
+    left = unresolved_issues([i for i in issues if i not in citation_issues], body)
+    code_left = [i for i in left if i in number_issues]
+    if code_left:  # kaynakta olmayan sayı hâlâ duruyorsa cümle kodla silinir
+        body, removed = remove_sentences(body, [issue_sentence(i) for i in code_left])
+        review["auto_removed"] = removed
+    # Yeni metinde kalan sayı sorunları (ör. Writer yeni bir sayı uydurduysa)
+    for issue in unsupported_numbers(body, texts, topic=topic, language=lang):
+        body, removed = remove_sentences(body, [issue_sentence(issue)])
+        review["auto_removed"].extend(removed)
+    review["unresolved"] = [i for i in left if i not in code_left]
+
+    if not review["error"]:
+        fixed = len(issues) - len(review["unresolved"])
+        if review["note"]:
+            msg = review["note"]
+        elif issues:
+            msg = f"{len(issues)} sorundan {fixed} tanesi düzeltildi"
+            if review["unresolved"]:
+                msg += f", {len(review['unresolved'])} tanesi düzeltilemedi"
+        else:
+            msg = "Desteksiz iddia bulunmadı"
+        if review["dismissed"]:
+            msg += f"; Critic'in {len(review['dismissed'])} bulgusu yanlış alarm olarak elendi"
+        notify("critic", "done", msg + ".")
+
+    body, removed_cites = strip_invalid_citations(body, len(results))
+    review["removed_citations"] = removed_cites
+    return body, review, results
 
 
 def run_research(
@@ -265,6 +398,7 @@ def run_research(
     on_warning: Callable[[str], None] | None = None,
     on_step: Callable[[str, str, str], None] | None = None,
     use_critic: bool = True,
+    use_followup: bool = True,
 ) -> ResearchOutput:
     """Run the Pixel Office pipeline (4 agents + optional Critic) or the 3-agent standard pipeline."""
     started = time.perf_counter()
@@ -275,6 +409,8 @@ def run_research(
         else ReportOptions(language=lang)
     )
     llm = get_llm()
+    writer_llm = llm if WRITER_MODEL == OLLAMA_MODEL else get_llm(model=WRITER_MODEL)
+    critic_llm = llm if CRITIC_MODEL == OLLAMA_MODEL else get_llm(model=CRITIC_MODEL)
     traces: dict[str, str] = {}
     timings: dict[str, float] = {}
 
@@ -321,6 +457,7 @@ def run_research(
             tone=opts.tone,
             target_words=opts.target_words,
             focus_note=opts.focus_note,
+            pages_read=count_fetched(results),
         )
 
     bridge = PixelBridge()
@@ -400,10 +537,12 @@ def run_research(
         timings["researcher"] = round(time.perf_counter() - t_r - timings["search"], 2)
         bridge.finish("Researcher", facts)
         traces["researcher"] = facts
+        pages_read = count_fetched(results)
         notify(
             "researcher",
             "done",
-            f"{len(results)} kaynaktan bulgular çıkarıldı ({timings['researcher']:.1f} sn).",
+            f"{len(results)} kaynaktan bulgular çıkarıldı; {pages_read} kaynağın tam metni okundu "
+            f"({timings['researcher']:.1f} sn).",
         )
 
         notify("analyst", "running", "Bulgular ve çelişkiler analiz ediliyor...")
@@ -430,7 +569,7 @@ def run_research(
 
         notify("writer", "running", "Nihai rapor yazılıyor...")
         t_w = time.perf_counter()
-        writer = create_writer_agent(llm)
+        writer = create_writer_agent(writer_llm)
         body = _run_pixel_phase(
             bridge,
             name="Writer",
@@ -450,7 +589,7 @@ def run_research(
         body = polish_report(body, lang)
         timings["writer"] = round(time.perf_counter() - t_w, 2)
         traces["writer"] = body
-        body = _fit_length(bridge, llm, topic, body, lang, opts, notify, timings)
+        body = _fit_length(bridge, writer_llm, topic, body, lang, opts, notify, timings)
         notify(
             "writer",
             "done",
@@ -460,8 +599,9 @@ def run_research(
 
         review: dict[str, Any] = {}
         if use_critic:
-            body, review = _critique_and_revise(
-                bridge, llm, topic, body, results, lang, opts, notify, timings, traces
+            body, review, results = _critique_and_revise(
+                bridge, llm, critic_llm, writer_llm, topic, body, results,
+                lang, opts, notify, timings, traces, use_followup=use_followup,
             )
 
         reference_list = format_references(results, numbered=True)
@@ -484,6 +624,7 @@ def run_research(
             target_words=opts.target_words,
             focus_note=opts.focus_note,
             review=review,
+            pages_read=count_fetched(results),
         )
     finally:
         bridge.emit("run_done")

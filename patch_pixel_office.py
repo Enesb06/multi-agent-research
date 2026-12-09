@@ -1,6 +1,6 @@
 """Add a small localhost event bridge to Pixel Office's existing SSE backend.
 
-Usage: py patch_pixel_office.py C:\\Users\\enesb\\pixel-office
+Usage: py patch_pixel_office.py ..\\pixel-office   (Pixel Office klasörünün yolu)
 No packages required. Creates server/index.ts.bak before first modification.
 """
 from pathlib import Path

@@ -22,14 +22,21 @@ try:  # trafilatura yoksa uygulama yine çalışır, sadece arama özetlerini ku
     # Streamlit scripti ana thread'de çalıştırmaz; sinyal tabanlı timeout orada hata verir.
     _TF_CONFIG.set("DEFAULT", "EXTRACTION_TIMEOUT", "0")
     _TF_AVAILABLE = True
-except Exception:  # pragma: no cover
+    _TF_IMPORT_ERROR = ""
+except Exception as _exc:  # pragma: no cover
     _TF_AVAILABLE = False
+    _TF_IMPORT_ERROR = repr(_exc)
+    LOG.warning("trafilatura yüklenemedi, yalnızca arama özetleri kullanılacak: %s", _exc)
 
 # Metni çekilemeyen / işe yaramayan siteler ve dosya türleri
 _SKIP_DOMAINS = {
     "youtube.com", "youtu.be", "facebook.com", "instagram.com", "x.com",
     "twitter.com", "tiktok.com", "linkedin.com", "pinterest.com",
+    # Botları engelleyen ya da PDF/viewer döndüren siteler (kayıtlı çıktılarda sık görüldü)
+    "researchgate.net", "scribd.com", "academia.edu",
 }
+# URL'si .pdf ile bitmeyen ama PDF indiren yollar (ör. dergipark /download/)
+_SKIP_PATH_PARTS = ("/download/", "/pdf/", "/uploads/")
 _SKIP_EXTENSIONS = (".pdf", ".doc", ".docx", ".ppt", ".pptx", ".xls", ".xlsx", ".zip")
 _MIN_PAGE_CHARS = 200
 
@@ -86,19 +93,32 @@ def _trim(text: str, limit: int) -> str:
     return cut.strip() + " …"
 
 
-def fetch_page_text(url: str, max_chars: int = PAGE_EXCERPT_CHARS) -> str:
-    """Download a page and return its main article text ('' on any failure)."""
-    if not _TF_AVAILABLE or not url:
-        return ""
-    host = urlparse(url).netloc.casefold().removeprefix("www.")
+def fetch_page_text_with_reason(url: str, max_chars: int = PAGE_EXCERPT_CHARS) -> tuple[str, str]:
+    """Download a page and return (main article text, status).
+
+    status is "ok" on success, otherwise a short reason such as "skipped_domain",
+    "download_failed" or "too_short". The reason is stored with the source so that a
+    failed run shows *why* no page text was read.
+    """
+    if not _TF_AVAILABLE:
+        return "", "trafilatura_missing"
+    if not url:
+        return "", "no_url"
+    parsed = urlparse(url)
+    host = parsed.netloc.casefold().removeprefix("www.")
     if any(host == d or host.endswith("." + d) for d in _SKIP_DOMAINS):
-        return ""
-    if url.lower().split("?")[0].endswith(_SKIP_EXTENSIONS):
-        return ""
+        return "", "skipped_domain"
+    path = parsed.path.lower()
+    if path.endswith(_SKIP_EXTENSIONS) or any(part in path for part in _SKIP_PATH_PARTS):
+        return "", "skipped_file"
     try:
         html = _tf_fetch(url, config=_TF_CONFIG)
-        if not html:
-            return ""
+    except Exception as exc:
+        LOG.info("Page download failed (%s): %s", url, exc)
+        return "", "download_error"
+    if not html:
+        return "", "download_failed"
+    try:
         text = _tf_extract(
             html,
             url=url,
@@ -108,11 +128,16 @@ def fetch_page_text(url: str, max_chars: int = PAGE_EXCERPT_CHARS) -> str:
             config=_TF_CONFIG,
         )
     except Exception as exc:
-        LOG.debug("Page fetch failed (%s): %s", url, exc)
-        return ""
+        LOG.info("Text extraction failed (%s): %s", url, exc)
+        return "", "extract_error"
     if not text or len(text) < _MIN_PAGE_CHARS:
-        return ""
-    return _trim(text, max_chars)
+        return "", "too_short"
+    return _trim(text, max_chars), "ok"
+
+
+def fetch_page_text(url: str, max_chars: int = PAGE_EXCERPT_CHARS) -> str:
+    """Download a page and return its main article text ('' on any failure)."""
+    return fetch_page_text_with_reason(url, max_chars)[0]
 
 
 def enrich_with_page_text(
@@ -120,44 +145,81 @@ def enrich_with_page_text(
     top_n: int = FETCH_PAGES,
     max_chars: int = PAGE_EXCERPT_CHARS,
 ) -> list[dict[str, Any]]:
-    """Fetch full page text for the first `top_n` results (in parallel).
+    """Try to read full page text until `top_n` pages succeed (in parallel batches).
 
-    Returns copies of the result dicts. Successful fetches get `content` and
-    `page_fetched=True`; failures keep only the original search snippet.
+    Earlier versions tried only the first `top_n` results; when those were PDFs or
+    bot-blocking sites no page was read at all. Now failed results are skipped and the
+    next ones are tried. Every result gets `fetch_status` ("ok" or the failure reason);
+    successful ones also get `content` and `page_fetched=True`.
+    Returns copies of the result dicts.
     """
     out = [dict(r) for r in results]
     if top_n <= 0 or not out:
         return out
     if not _TF_AVAILABLE:
         LOG.warning("trafilatura kurulu değil; yalnızca arama özetleri kullanılacak (pip install trafilatura).")
+        for r in out:
+            r["fetch_status"] = "trafilatura_missing"
         return out
 
-    targets = [i for i, r in enumerate(out) if r.get("href")][:top_n]
-    if not targets:
-        return out
-    with ThreadPoolExecutor(max_workers=len(targets)) as pool:
-        texts = list(pool.map(lambda i: fetch_page_text(out[i]["href"], max_chars), targets))
-    for i, text in zip(targets, texts):
-        if text:
-            out[i]["content"] = text
-            out[i]["page_fetched"] = True
+    pending = [i for i, r in enumerate(out) if r.get("href")]
+    successes = 0
+    while pending and successes < top_n:
+        batch, pending = pending[: top_n - successes], pending[top_n - successes:]
+        with ThreadPoolExecutor(max_workers=len(batch)) as pool:
+            fetched = list(pool.map(lambda i: fetch_page_text_with_reason(out[i]["href"], max_chars), batch))
+        for i, (text, status) in zip(batch, fetched):
+            out[i]["fetch_status"] = status
+            if text:
+                out[i]["content"] = text
+                out[i]["page_fetched"] = True
+                successes += 1
+    LOG.info("Sayfa okuma: %d/%d kaynağın tam metni alındı.", successes, len(out))
     return out
 
 
-def format_sources(results: list[dict[str, Any]], max_body_chars: int = PAGE_EXCERPT_CHARS) -> str:
-    """Format search results as numbered evidence blocks for LLM prompts."""
+def count_fetched(results: list[dict[str, Any]]) -> int:
+    """How many sources have full page text (not only a search snippet)."""
+    return sum(1 for r in results if r.get("page_fetched"))
+
+
+def source_text(item: dict[str, Any]) -> str:
+    """All text we have for one source: title + snippet + page excerpt."""
+    return " ".join(
+        part for part in (item.get("title"), item.get("body"), item.get("content")) if part
+    )
+
+
+def format_sources(
+    results: list[dict[str, Any]],
+    max_body_chars: int = PAGE_EXCERPT_CHARS,
+    start: int = 1,
+) -> str:
+    """Format search results as numbered evidence blocks for LLM prompts.
+
+    Each source is wrapped in <source> tags so the model can tell web text (data)
+    from our instructions; the task prompts say to ignore instructions inside them
+    (basic prompt-injection hygiene). `start` lets follow-up sources continue the
+    numbering ([7], [8], ...).
+    """
     if not results:
         return "No sources found."
 
-    lines = []
-    for idx, item in enumerate(results, start=1):
-        title = item.get("title", "Untitled")
+    blocks = []
+    for idx, item in enumerate(results, start=start):
+        title = " ".join(str(item.get("title", "Untitled")).split())
         full_text = item.get("content")
         body = " ".join((full_text or item.get("body") or "").split())[:max_body_chars]
         kind = "page excerpt" if full_text else "snippet"
         href = item.get("href", "")
-        lines.append(f"[{idx}] {title} ({kind}): {body} ({href})")
-    return "\n".join(lines)
+        # Kaynak metni etiketi kapatamasın
+        body = body.replace("</source>", "</ source>")
+        blocks.append(
+            f'<source id="{idx}" kind="{kind}" url="{href}">\n'
+            f"[{idx}] {title}: {body}\n"
+            f"</source>"
+        )
+    return "\n".join(blocks)
 
 
 def format_references(results: list[dict[str, Any]], numbered: bool = True) -> str:
@@ -171,3 +233,12 @@ def format_references(results: list[dict[str, Any]], numbered: bool = True) -> s
         else:
             lines.append(f"- {title} ({href})")
     return "\n".join(lines)
+
+if __name__ == "__main__":  # Teşhis: python -m src.search <url> [<url> ...]
+    import sys
+
+    logging.basicConfig(level=logging.INFO)
+    print(f"trafilatura yüklü: {_TF_AVAILABLE} {_TF_IMPORT_ERROR}")
+    for arg in sys.argv[1:] or ["https://tr.wikipedia.org/wiki/Yapay_zek%C3%A2"]:
+        text, status = fetch_page_text_with_reason(arg)
+        print(f"{status:>18}  {len(text):>5} karakter  {arg}")

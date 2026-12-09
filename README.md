@@ -1,141 +1,141 @@
 # Multi-Agent Research Assistant + Pixel Office
 
-Yerel bir büyük dil modeli (LLM) kullanarak araştırma yapan çok ajanlı (multi-agent) bir asistan. Planner, Researcher, Analyst ve Writer ajanları araştırma sürecini adım adım yürütür. Pixel Office arayüzü üzerinden ajanların ofisteki çalışmalarını takip edebilirsiniz.
+Yerel bir büyük dil modeli (LLM) kullanarak web araştırması yapan çok ajanlı bir asistan. Beş ajan (Planner, Researcher, Analyst, Writer, Critic) bir konuyu araştırma sorularına böler, web kaynaklarından kanıt toplar, bulguları analiz eder, kaynak gösteren bir rapor yazar ve raporu kaynaklarla karşılaştırarak denetler. Pixel Office arayüzünden ajanların çalışmasını canlı izleyebilirsiniz.
 
 ## Özellikler
 
-- Araştırma konusu girerek çok ajanlı araştırma başlatma
-- Planner, Researcher, Analyst ve Writer rollerinden oluşan ekip
-- Ollama üzerinden yerel LLM kullanımı
-- Araştırma bulgularını analiz etme ve rapor oluşturma
-- Araştırma çıktılarında kaynakları gösterme
-- Pixel Office arayüzünde ajanların çalışma durumunu izleme
-- Rapor çıktısı oluşturma
+- Beş ajanlı araştırma ekibi: Planner, Researcher, Analyst, Writer, Critic
+- Ollama üzerinden yerel LLM; ajan başına farklı model seçilebilir
+- Web araması (DuckDuckGo ve yedek arama motorları) ve sayfa metni okuma (trafilatura)
+- Her bulguda numaralı kaynak atfı (`[1]`, `[2]` …) ve otomatik kaynakça
+- Critic denetimi: desteksiz iddiaları bulur, Writer raporu bir tur düzeltir
+- LLM'e bırakılmayan kod kontrolleri: geçersiz atıflar, kaynakta geçmeyen sayılar, Critic'in yanlış alarmları, düzeltilmeyen cümleler
+- Critic → Researcher geri besleme döngüsü: doğrulanamayan iddialar için ek arama
+- Pixel Office arayüzünde ajanların çalışma durumunu izleme (opsiyonel)
+- PDF / Markdown rapor çıktısı, araştırma geçmişi, ajan ara çıktıları ve süreleri
+- Değerlendirme betiği ve birim testleri
+
+## Mimari
+
+```mermaid
+flowchart LR
+    U[Kullanıcı: konu] --> P[Planner<br/>3 araştırma sorusu]
+    P --> S[(Web araması<br/>+ sayfa okuma)]
+    S --> R[Researcher<br/>atıflı bulgular]
+    R --> A[Analyst<br/>temalar, çelişkiler]
+    A --> W[Writer<br/>yapılandırılmış rapor]
+    W --> K{{Kod kontrolleri<br/>atıf + sayı}}
+    K --> C[Critic<br/>kaynaklarla karşılaştır]
+    C -->|doğrulanamayan iddia + sorgu| R2[Researcher<br/>ek arama]
+    R2 --> W2[Writer<br/>revizyon]
+    C -->|sorun var| W2
+    W2 --> V{{Kod kontrolleri<br/>revizyon gerçekten düzeltti mi?}}
+    V --> O[Rapor + kaynakça]
+```
+
+Akış Python'da (`src/crew.py`) bilinçli olarak sabit tutuldu: küçük yerel modeller (3B) kendi başına görev dağıtıp araç çağırırken güvenilir değil. Bu nedenle sıralama ve doğrulama kodda; ajanlara otonomi yalnızca fayda sağladığı yerde veriliyor. Critic hangi iddiaların doğrulanamadığına ve ne aranacağına karar veriyor, Researcher bu sorgularla yeniden arıyor. Kodla kontrol edilebilen her şey (atıf numarası var mı, sayı kaynakta geçiyor mu, revizyon işaretlenen cümleyi değiştirdi mi) LLM'e bırakılmıyor (`src/review.py`).
+
+| Ajan | Görevi | Model |
+|---|---|---|
+| Planner | Konuyu 3 aranabilir araştırma sorusuna böler | `OLLAMA_MODEL` |
+| Researcher | Kaynaklardan atıflı bulgular çıkarır; Critic'ten sonra ek arama yapar | `OLLAMA_MODEL` |
+| Analyst | Ortak temaları, çelişkileri ve sınırlılıkları belirler | `OLLAMA_MODEL` |
+| Writer | Raporu yazar, gerekirse kısaltır ve Critic'e göre düzeltir | `WRITER_MODEL` |
+| Critic | Raporu kaynaklarla karşılaştırır, desteksiz iddiaları ve arama sorgularını listeler | `CRITIC_MODEL` |
 
 ## Proje bileşenleri
 
-Proje iki ayrı uygulama olarak çalışır:
-
 | Bileşen | Görevi | Adres |
 |---|---|---|
-| Multi-Agent Research Assistant | Araştırmayı başlatır ve ajanları çalıştırır | http://localhost:8501 |
-| Pixel Office Web | Ajanların ofis arayüzünü gösterir | http://localhost:5173 |
-| Pixel Office API | Web arayüzü ile ajan/ofis verileri arasındaki API | http://127.0.0.1:8787 |
+| `app_pixel.py` | Ana uygulama: beş ajanlı akış, Critic, rapor ayarları, geçmiş | http://localhost:8501 |
+| `app.py` | Sade "standart mod": Researcher → Analyst → Writer, Planner ve Critic yok. Değerlendirmede **baseline** olarak kullanılır | http://localhost:8501 |
+| Pixel Office Web (opsiyonel) | Ajanların ofis arayüzü | http://localhost:5173 |
+| Pixel Office API (opsiyonel) | Web arayüzü ile ajan olayları arasındaki API | http://127.0.0.1:8787 |
 | Ollama | Yerel dil modelini çalıştırır | http://localhost:11434 |
 
-> Not: Araştırma modeli bilgisayarınızda yerel olarak çalışır. Web araması/kaynak toplama özelliği internet bağlantısı gerektirebilir.
+Pixel Office kapalıysa araştırma yine çalışır; yalnızca ofis görselleştirmesi olmaz.
 
 ## Gereksinimler
 
-- Windows 10 veya Windows 11
-- Python 3.10 veya üzeri
-- Node.js LTS ve npm
+- Windows 10/11, macOS veya Linux
+- Python 3.11–3.13 (sabitlenen Streamlit sürümü 3.11 ister; CrewAI 3.14 desteklemiyor)
 - Ollama
-- İnternet bağlantısı (kurulum ve web üzerinden kaynak arama için)
+- İnternet bağlantısı (kurulum ve web araması için)
+- Pixel Office için: Node.js LTS ve npm (opsiyonel)
 
-Modeli GPU ile çalıştırmak zorunlu değildir. Uygun GPU yoksa Ollama CPU üzerinde de çalışabilir; ancak yanıtlar daha yavaş gelebilir.
+GPU zorunlu değildir; GPU yoksa Ollama CPU'da çalışır ama yanıtlar yavaşlar.
 
 ## Kurulum
 
-### 1. Depoları bilgisayarınıza alın
+### 1. Depoları indirin
 
-Önce ana proje deposunu ve Pixel Office deposunu aynı çalışma klasörünün içine indirin.
-
-Ana proje deposu için aşağıdaki komutta `<ANA_PROJE_REPO_URL>` bölümünü GitHub depo adresinizle değiştirin:
-
-```powershell
+```bash
 mkdir multi-agent-workspace
 cd multi-agent-workspace
 
-git clone <ANA_PROJE_REPO_URL> multi-agent-research
+git clone https://github.com/Enesb06/multi-agent-research.git multi-agent-research
+# Opsiyonel: ofis görselleştirmesi
 git clone https://github.com/gonzalonicolasr/pixel-office.git pixel-office
-```
-
-Klasör yapısı şu şekilde olmalıdır:
-
-```text
-multi-agent-workspace/
-├── multi-agent-research/
-│   ├── app_pixel.py
-│   ├── requirements.txt
-│   └── ...
-└── pixel-office/
-    ├── package.json
-    └── ...
 ```
 
 ### 2. Ollama'yı kurun ve modeli indirin
 
-Ollama'yı https://ollama.com adresinden kurun. Ardından PowerShell veya VS Code terminalinde:
+Ollama'yı https://ollama.com adresinden kurun, sonra:
 
-```powershell
+```bash
 ollama pull qwen2.5:3b
 ollama list
 ```
 
-Listede `qwen2.5:3b` görünüyorsa model indirilmiştir.
+### 3. Python ortamını hazırlayın
 
-Modeli değiştirmek isterseniz Pixel Office içindeki ajan ayarlarında kullandığınız model adını da değiştirmeniz gerekir. Daha düşük donanımlı bilgisayarlarda daha küçük bir model tercih edilebilir.
-
-### 3. Pixel Office'u başlatın
-
-Yeni bir terminal açın:
-
-```powershell
-cd multi-agent-workspace\pixel-office
-npm install
-npm run dev
-```
-
-Terminal açık kaldığı sürece Pixel Office servisleri çalışır:
-
-- Web arayüzü: http://localhost:5173
-- API: http://127.0.0.1:8787
-
-### 4. Python ortamını hazırlayın
-
-İkinci bir terminal açın:
+Windows (PowerShell):
 
 ```powershell
 cd multi-agent-workspace\multi-agent-research
-
 py -m venv venv
 .\venv\Scripts\Activate.ps1
-
 python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-PowerShell sanal ortamı etkinleştirmeye izin vermezse yalnızca o terminal oturumu için şu komutu çalıştırıp tekrar etkinleştirin:
+PowerShell sanal ortamı etkinleştirmeye izin vermezse: `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`
 
-```powershell
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
-.\venv\Scripts\Activate.ps1
+macOS / Linux:
+
+```bash
+cd multi-agent-workspace/multi-agent-research
+python3 -m venv venv
+source venv/bin/activate
+python -m pip install --upgrade pip
+pip install -r requirements.txt
 ```
 
-> `requirements.txt` dosyasının ana proje deposunda bulunması gerekir. Dosya yoksa proje geliştiricisinden güncel bağımlılık listesini alın.
+Sayfa okumanın çalıştığını kontrol edin:
 
-### 5. Araştırma uygulamasını başlatın
-
-Python ortamı etkin durumdayken:
-
-```powershell
-python -m streamlit run app_pixel.py
+```bash
+python -m src.search
 ```
 
-Uygulama açılmazsa ve sanal ortamı etkinleştirmeden çalıştırmak isterseniz:
+`trafilatura yüklü: True` ve en az bir satırda `ok` görmelisiniz.
 
-```powershell
-.\venv\Scripts\python.exe -m streamlit run app_pixel.py
+### 4. (Opsiyonel) Pixel Office'u hazırlayın
+
+Pixel Office'a araştırma olaylarını alan küçük bir uç nokta (`POST /api/bridge`) eklenmesi gerekir. Bir kez çalıştırın:
+
+```bash
+python patch_pixel_office.py ../pixel-office
 ```
 
-Streamlit arayüzü genellikle şu adreste açılır:
+Betik `server/index.ts` dosyasının yedeğini (`index.ts.bak`) alır, sonra köprüyü ekler. Ardından:
 
-http://localhost:8501
+```bash
+cd ../pixel-office
+npm install
+npm run dev
+```
 
-## Pixel Office içinde Ollama ayarları
-
-Pixel Office'un **Modeller** bölümünde Ollama sağlayıcısını aşağıdaki gibi tanımlayın:
+Pixel Office'un **Modeller** bölümünde Ollama sağlayıcısını tanımlayın:
 
 | Alan | Değer |
 |---|---|
@@ -145,77 +145,119 @@ Pixel Office'un **Modeller** bölümünde Ollama sağlayıcısını aşağıdaki
 | API Key | `ollama` |
 | Model | `qwen2.5:3b` |
 
-Ardından **Equipo / Ekip** bölümünde Planner, Researcher, Analyst ve Writer ajanlarının sağlayıcısını `Ollama Local`, modelini de `qwen2.5:3b` olarak seçip kaydedin.
+**Equipo / Ekip** bölümünde **Planner, Researcher, Analyst, Writer** adlı ajanları oluşturun. **Critic** adlı bir ajan da eklerseniz Critic adımı ofiste görünür; eklemezseniz Critic yine çalışır, yalnızca ofiste gösterilmez.
 
-Pixel Office sürümüne göre ayar ekranındaki alan adları farklı görünebilir. Ollama'nın bilgisayarınızda çalıştığından emin olun.
+### 5. Uygulamayı başlatın
 
-## Her açılışta nasıl çalıştırılır?
+```bash
+python -m streamlit run app_pixel.py
+```
 
-Bilgisayarınızı yeniden başlattığınızda aşağıdaki adımları uygulayın:
+Tarayıcıda http://localhost:8501 adresini açın.
 
-1. Ollama'nın çalıştığından emin olun.
-2. Birinci terminalde Pixel Office'u başlatın:
+## Ayarlar (ortam değişkenleri)
 
-   ```powershell
-   cd multi-agent-workspace\pixel-office
-   npm run dev
-   ```
+| Değişken | Varsayılan | Açıklama |
+|---|---|---|
+| `OLLAMA_MODEL` | `ollama/qwen2.5:3b` | Varsayılan model |
+| `WRITER_MODEL` | `OLLAMA_MODEL` | Writer'ın modeli; makine kaldırıyorsa `ollama/qwen2.5:7b` rapor kalitesini belirgin biçimde artırır |
+| `CRITIC_MODEL` | `OLLAMA_MODEL` | Critic'in modeli; Writer'dan farklı bir model denetimi güçlendirir (ör. `ollama/llama3.2:3b`) |
+| `OLLAMA_BASE_URL` | `http://localhost:11434` | Ollama adresi |
+| `MAX_SEARCH_RESULTS` | `6` | En fazla web kaynağı |
+| `FETCH_PAGES` | `3` | Tam metni okunacak kaynak sayısı (0 = yalnızca arama özetleri) |
+| `FOLLOWUP_QUERIES` | `2` | Critic → Researcher döngüsündeki en fazla ek sorgu (0 = döngü kapalı) |
+| `FOLLOWUP_RESULTS` | `2` | Ek sorgu başına kaynak |
 
-3. İkinci terminalde araştırma uygulamasını başlatın:
+Örnek (PowerShell): `$env:CRITIC_MODEL="ollama/llama3.2:3b"; python -m streamlit run app_pixel.py`
+Örnek (bash): `CRITIC_MODEL=ollama/llama3.2:3b python -m streamlit run app_pixel.py`
 
-   ```powershell
-   cd multi-agent-workspace\multi-agent-research
-   .\venv\Scripts\python.exe -m streamlit run app_pixel.py
-   ```
+## Doğrulama nasıl çalışıyor?
 
-4. Tarayıcıda http://localhost:8501 adresini açın. Pixel Office'u görmek için http://localhost:5173 adresini açın.
+Writer raporu yazdıktan sonra:
 
-Uygulamaları kapatmak için ilgili terminal pencerelerinde `Ctrl + C` tuşlarına basın. Terminalleri kapattığınızda ilgili geliştirme sunucuları da durur.
+1. **Atıf kontrolü (kod):** Var olmayan kaynak numaraları (`[7]`, 6 kaynak varken) bulunur ve silinir.
+2. **Sayı kontrolü (kod):** Rapordaki her yüzde, sayı ve yıl, cümlenin atıf yaptığı kaynağın metninde aranır. Örnek: kaynak "çalışanların beşte biri" derken rapor "%50'sinden fazlası" yazarsa bu cümle sorun olarak işaretlenir.
+3. **Critic (LLM):** Raporu kaynaklarla karşılaştırır, en fazla 5 sorun ve her biri için bir arama sorgusu yazar.
+4. **Bulgu süzme (kod):** Critic'in alıntıladığı cümle raporda yoksa ya da cümle atıf yaptığı kaynakla neredeyse aynıysa bulgu yanlış alarm olarak elenir ve arayüzde gösterilir.
+5. **Geri besleme döngüsü:** Researcher, Critic'in sorgularıyla yeni kaynak arar; bulduklarını Writer'a ek kanıt olarak verir.
+6. **Revizyon (LLM) ve doğrulama (kod):** Writer raporu düzeltir. Revizyon bölüm başlıklarını ve uzunluğu korumazsa reddedilir. İşaretlenen cümleler hâlâ duruyorsa "düzeltilemedi" olarak gösterilir; kaynakta geçmeyen sayı içeren cümleler kodla silinir.
+
+## Testler
+
+```bash
+python -m pytest
+```
+
+Testler Ollama ya da internet gerektirmez. `tests/test_pipeline.py`, sahte bir LLM ve sahte arama ile tüm akışı uçtan uca çalıştırır. `tests/test_review.py`, kayıtlı gerçek bir çalıştırmayı (`tests/fixtures/critic_missed_number.json`) kullanır: o çalıştırmada Critic "%50 ile beşte bir" hatasını kaçırmıştı.
+
+## Değerlendirme
+
+`eval/run_eval.py`, aynı konuları (`eval/topics.txt`, 4 Türkçe + 4 İngilizce) farklı yapılandırmalarla çalıştırıp ölçer.
+
+```bash
+# 1) Çalıştır (Ollama açıkken; 8 konu x 3 yapılandırma, makineye göre 30-90 dk)
+python -m eval.run_eval run
+
+# 2) eval/results/<zaman>/claims_to_label.csv dosyasını açın ve "supported" sütununu
+#    yes / partial / no ile doldurun (iddia, atıf yaptığı kaynak metniyle destekleniyor mu?)
+
+# 3) Özet tablo
+python -m eval.run_eval summarize eval/results/<zaman>
+```
+
+Yapılandırmalar: `baseline` (standart mod), `no_critic`, `critic`, `critic_noloop`. Başka bir modeli denemek için `OLLAMA_MODEL` ortam değişkenini değiştirip `--tag qwen7b` gibi bir etiketle ayrı çalıştırın; `summarize` birden fazla sonuç klasörünü birlikte tabloya döker.
+
+Ölçümler: süre, kelime sayısı, tam metni okunan kaynak, geçersiz atıf, kaynakta geçmeyen sayı (taslak ve son rapor), Critic bulguları (elenen, düzeltilemeyen, kodla silinen) ve elle etiketlenen iddiaların desteklenme oranı.
+
+### Sonuçlar
+
+> Değerlendirme çalıştırıldıktan sonra `summary.md` tablosunu buraya ekleyin.
+
+## Sınırlılıklar
+
+- **Model kapasitesi:** 3B model özellikle "Analiz" bölümünde tekrar eden, zayıf cümleler üretebilir. Daha büyük bir Writer modeli (`WRITER_MODEL`) bunu azaltır.
+- **Kaynak kalitesi:** Arama sonuçlarının bir kısmı PDF ya da botları engelleyen sitelerdir (ResearchGate, Scribd); bunların tam metni okunamaz ve yalnızca arama özeti kullanılır. Arayüz her kaynağın tam metninin okunup okunmadığını gösterir.
+- **Doğrulama sınırları:** Sayı kontrolü yazıyla yazılmış oranları (ör. "beşte bir" ile "%20") eşleştirmez; bu durumda doğru bir cümle de işaretlenebilir. Yanlış alarm elemesi kelime örtüşmesine dayanır; anlamca farklı ama aynı kelimeleri kullanan bir cümleyi kaçırabilir.
+- **Prompt injection:** Web metni prompta girer. Kaynaklar `<source>` etiketleriyle ayrılır ve modellere içlerindeki talimatlara uymamaları söylenir; bu önlem riski azaltır ama tamamen ortadan kaldırmaz.
+- **Arama:** DuckDuckGo tabanlı arama zaman zaman sonuç döndürmeyebilir. Hiç sonuç yoksa uydurma kaynak üretmemek için araştırma durdurulur.
+
+## Proje yapısı
+
+```text
+app_pixel.py            Ana Streamlit uygulaması
+app.py                  Standart mod (baseline)
+patch_pixel_office.py   Pixel Office'a köprü uç noktasını ekler
+src/
+  agents.py             Ajan tanımları (rol, hedef, model)
+  tasks.py              Görev promptları ve rapor seçenekleri
+  crew.py               Orkestrasyon, Critic ve geri besleme döngüsü
+  review.py             LLM'siz kontroller: atıf, sayı, bulgu süzme, revizyon doğrulama
+  search.py             Web araması, sayfa okuma, kaynak biçimlendirme
+  pixel_bridge.py       Pixel Office olay köprüsü
+  history.py            Araştırma geçmişi (outputs/history)
+  pdf_report.py         PDF çıktısı
+  ui.py, atmosphere.py  Arayüz bileşenleri ve tema
+eval/                   Değerlendirme betiği ve konular
+tests/                  Birim ve uçtan uca testler
+```
 
 ## Sık karşılaşılan sorunlar
 
-**Model bulunamadı**
+**Model bulunamadı:** `ollama list` ile kontrol edin, gerekirse `ollama pull qwen2.5:3b`.
 
-```powershell
-ollama list
-ollama pull qwen2.5:3b
-```
+**Ollama bağlantısı kurulamıyor:** Ollama'nın çalıştığını kontrol edin: `curl http://localhost:11434/v1/models` (PowerShell: `Invoke-RestMethod http://localhost:11434/v1/models`).
 
-Model adının Pixel Office'taki model alanıyla birebir aynı olduğundan emin olun.
+**Hiçbir kaynağın tam metni okunmuyor:** `python -m src.search <url>` ile teşhis edin. Çıktıdaki durum kodları: `trafilatura_missing` (paket kurulu değil), `skipped_domain` / `skipped_file` (bilerek atlanan site veya PDF), `download_failed` (site erişimi engelledi veya zaman aşımı), `too_short` (sayfada yeterli metin yok).
 
-**Ollama bağlantısı kurulamıyor**
+**Python modülü bulunamadı:** Sanal ortamı etkinleştirip `pip install -r requirements.txt` komutunu tekrar çalıştırın.
 
-Ollama'nın çalıştığını kontrol edin:
+**Uygulama yavaş:** Daha küçük bir model deneyin ya da `FOLLOWUP_QUERIES=0` ile geri besleme döngüsünü kapatın.
 
-```powershell
-Invoke-RestMethod http://localhost:11434/v1/models
-```
+## Ekip
 
-**Python modülü bulunamadı**
-
-Ana proje klasöründe sanal ortamı etkinleştirip bağımlılıkları tekrar yükleyin:
-
-```powershell
-.\venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-```
-
-**Pixel Office açılmıyor**
-
-Pixel Office klasöründe:
-
-```powershell
-npm install
-npm run dev
-```
-
-**Uygulama yavaş çalışıyor**
-
-Modelin CPU/GPU kullanımına ve bilgisayarın belleğine bağlı olarak yanıt süresi değişebilir. Daha küçük bir Ollama modeli kullanmayı deneyebilirsiniz.
-
-## Katkıda bulunma
-
-Projeyi geliştirmek veya hata bildirmek için GitHub üzerinden issue açabilir ya da pull request gönderebilirsiniz.
+| Kişi | Katkı |
+|---|---|
+| … | … |
 
 ## Lisans
 

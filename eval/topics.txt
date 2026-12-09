@@ -1,0 +1,10 @@
+# Değerlendirme konuları: her satır bir konu. '#' ile başlayan satırlar yok sayılır.
+# Yarısı Türkçe, yarısı İngilizce. Konuları değiştirmeyin ki çalıştırmalar karşılaştırılabilsin.
+Yapay zekanın yükseköğretime etkileri ve riskleri
+Türkiye'de yazılım mühendisliği iş imkanları 2026
+Elektrikli araçların Türkiye'deki yaygınlaşması
+Uzaktan çalışmanın çalışan verimliliğine etkisi
+Impact of local LLMs on software development workflows
+Benefits and risks of retrieval-augmented generation
+Effects of social media on teenage mental health
+State of quantum computing for practical applications

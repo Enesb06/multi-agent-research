@@ -33,3 +33,6 @@ Thumbs.db
 # Logs and local settings
 *.log
 .streamlit/secrets.toml
+
+# Değerlendirme çıktıları (yerelde kalır; özet tabloyu README'ye kopyalayın)
+eval/results/
