@@ -154,13 +154,20 @@ def _fit_length(
     opts: ReportOptions,
     notify: Callable[[str, str, str], None],
     timings: dict[str, float],
+    target: int | None = None,
+    n_sources: int = 0,
+    reference: str | None = None,
 ) -> str:
     """If the draft is far over the word target, ask the Writer to condense it once.
 
     Small local models often ignore length targets, so this is checked in code.
     The condensed version is used only if it is valid and closer to the target.
+    `target` defaults to the user's word target; the revision step passes the
+    draft's own length instead, plus the draft as `reference`: the condensed
+    revision is then validated against the draft, not against the bloated text.
     """
-    target, words = opts.target_words, len(body.split())
+    target = target or opts.target_words
+    words = len(body.split())
     if words <= target * 1.3:
         return body
 
@@ -177,8 +184,11 @@ def _fit_length(
             task=create_shorten_task(writer, topic, body, target, language=lang, options=opts),
         )
         timings["shorten"] = round(time.perf_counter() - t0, 2)
-        shorter = polish_report(shorter, lang)
-        ok, _ = validate_revision(body, shorter, min_ratio=0.3, max_ratio=0.95)
+        shorter = polish_report(shorter, lang, n_sources)
+        if reference is None:
+            ok, _ = validate_revision(body, shorter, min_ratio=0.3, max_ratio=0.95)
+        else:
+            ok, _ = validate_revision(reference, shorter)
         if ok and abs(len(shorter.split()) - target) < abs(words - target):
             return shorter.strip()
     except Exception:  # kısaltma opsiyoneldir; ilk taslak korunur
@@ -347,8 +357,18 @@ def _critique_and_revise(
                 ),
             )
             timings["revision"] = round(time.perf_counter() - t_v, 2)
-            revised = polish_report(revised, lang)
+            revised = polish_report(revised, lang, len(results))
             ok, reason = validate_revision(body, revised)
+            if not ok and len(revised.split()) > len(body.split()) * 1.5:
+                # 09.12 22:18: ek kanıtı gören Writer raporu 287 -> 904 kelimeye şişirdi ve
+                # revizyon reddedildi. Reddetmeden önce bir kez taslak uzunluğuna kısaltılır.
+                shorter = _fit_length(
+                    bridge, writer_llm, topic, revised, lang, opts, notify, timings,
+                    target=len(body.split()), n_sources=len(results), reference=body,
+                )
+                if shorter is not revised:
+                    revised = shorter
+                    ok, reason = validate_revision(body, revised)
             if ok:
                 review["draft"], body, review["revised"] = body, revised.strip(), True
             else:
@@ -437,7 +457,7 @@ def run_research(
         t3 = create_write_task(writer, context=[t1, t2], language=lang, options=opts)
 
         crew = Crew(agents=[researcher, analyst, writer], tasks=[t1, t2, t3], verbose=False)
-        body = polish_report(str(crew.kickoff().raw), lang)
+        body = polish_report(str(crew.kickoff().raw), lang, len(results))
         timings["crew"] = round(time.perf_counter() - t1_start, 2)
         notify("writer", "done", "Rapor hazır.")
 
@@ -586,10 +606,12 @@ def run_research(
                 options=opts,
             ),
         )
-        body = polish_report(body, lang)
+        body = polish_report(body, lang, len(results))
         timings["writer"] = round(time.perf_counter() - t_w, 2)
         traces["writer"] = body
-        body = _fit_length(bridge, writer_llm, topic, body, lang, opts, notify, timings)
+        body = _fit_length(
+            bridge, writer_llm, topic, body, lang, opts, notify, timings, n_sources=len(results)
+        )
         notify(
             "writer",
             "done",

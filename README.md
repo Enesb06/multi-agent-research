@@ -175,12 +175,12 @@ Tarayıcıda http://localhost:8501 adresini açın.
 
 Writer raporu yazdıktan sonra:
 
-1. **Atıf kontrolü (kod):** Var olmayan kaynak numaraları (`[7]`, 6 kaynak varken) bulunur ve silinir.
+1. **Atıf kontrolü (kod):** Model atıfları `(1)`, `(2, 5)` ya da `(Source 3)` gibi yazdıysa `(Kaynak [n])` biçimine çevrilir. Var olmayan kaynak numaraları (`[7]`, 6 kaynak varken) bulunur ve silinir.
 2. **Sayı kontrolü (kod):** Rapordaki her yüzde, sayı ve yıl, cümlenin atıf yaptığı kaynağın metninde aranır. Örnek: kaynak "çalışanların beşte biri" derken rapor "%50'sinden fazlası" yazarsa bu cümle sorun olarak işaretlenir.
 3. **Critic (LLM):** Raporu kaynaklarla karşılaştırır, en fazla 5 sorun ve her biri için bir arama sorgusu yazar.
 4. **Bulgu süzme (kod):** Critic'in alıntıladığı cümle raporda yoksa ya da cümle atıf yaptığı kaynakla neredeyse aynıysa bulgu yanlış alarm olarak elenir ve arayüzde gösterilir.
 5. **Geri besleme döngüsü:** Researcher, Critic'in sorgularıyla yeni kaynak arar; bulduklarını Writer'a ek kanıt olarak verir.
-6. **Revizyon (LLM) ve doğrulama (kod):** Writer raporu düzeltir. Revizyon bölüm başlıklarını ve uzunluğu korumazsa reddedilir. İşaretlenen cümleler hâlâ duruyorsa "düzeltilemedi" olarak gösterilir; kaynakta geçmeyen sayı içeren cümleler kodla silinir.
+6. **Revizyon (LLM) ve doğrulama (kod):** Writer raporu düzeltir. Revizyon taslağın uzunluğunun 1,5 katını aşarsa önce taslak uzunluğuna kısaltılır. Bölüm başlıklarını ve uzunluğu yine korumazsa reddedilir. İşaretlenen cümleler hâlâ duruyorsa "düzeltilemedi" olarak gösterilir; kaynakta geçmeyen sayı içeren cümleler kodla silinir.
 
 ## Testler
 
@@ -219,7 +219,7 @@ Yapılandırmalar: `baseline` (standart mod), `no_critic`, `critic`, `critic_nol
 - **Kaynak kalitesi:** Arama sonuçlarının bir kısmı PDF ya da botları engelleyen sitelerdir (ResearchGate, Scribd); bunların tam metni okunamaz ve yalnızca arama özeti kullanılır. Arayüz her kaynağın tam metninin okunup okunmadığını gösterir.
 - **Doğrulama sınırları:** Sayı kontrolü yazıyla yazılmış oranları (ör. "beşte bir" ile "%20") eşleştirmez; bu durumda doğru bir cümle de işaretlenebilir. Yanlış alarm elemesi kelime örtüşmesine dayanır; anlamca farklı ama aynı kelimeleri kullanan bir cümleyi kaçırabilir.
 - **Prompt injection:** Web metni prompta girer. Kaynaklar `<source>` etiketleriyle ayrılır ve modellere içlerindeki talimatlara uymamaları söylenir; bu önlem riski azaltır ama tamamen ortadan kaldırmaz.
-- **Arama:** DuckDuckGo tabanlı arama zaman zaman sonuç döndürmeyebilir. Hiç sonuç yoksa uydurma kaynak üretmemek için araştırma durdurulur.
+- **Arama:** Reklam ve yönlendirme bağlantıları (ör. `bing.com/aclick`) ile tam adresi olmayan sonuçlar kaynak olarak kullanılmaz, çünkü okuyucu bu kaynakları doğrulayamaz. DuckDuckGo tabanlı arama zaman zaman sonuç döndürmeyebilir. Hiç sonuç yoksa uydurma kaynak üretmemek için araştırma durdurulur.
 
 ## Proje yapısı
 

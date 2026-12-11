@@ -55,6 +55,22 @@ def _simplify_query(topic: str) -> str:
     return " ".join(words[:6]) if words else topic
 
 
+# Arama motorlarının bazen döndürdüğü reklam ve yönlendirme bağlantıları
+# (09.12 22:18 çalıştırmasında '/go/v1/...' ve 'bing.com/aclick' kaynak olarak girmişti).
+_AD_MARKERS = (
+    "bing.com/aclick", "duckduckgo.com/y.js", "googleadservices.com", "/aclk?",
+    "doubleclick.net", "/go/v1/",
+)
+
+
+def is_usable_result(item: dict[str, Any]) -> bool:
+    """False for results without a real http(s) link or that are ads/redirects."""
+    href = str(item.get("href") or "").strip()
+    if not href.lower().startswith(("http://", "https://")):
+        return False
+    return not any(marker in href.lower() for marker in _AD_MARKERS)
+
+
 def search_web(topic: str, max_results: int = MAX_SEARCH_RESULTS) -> list[dict[str, Any]]:
     """Search the web using DDGS with backend and simplified-query fallbacks."""
     queries = [topic]
@@ -70,7 +86,7 @@ def search_web(topic: str, max_results: int = MAX_SEARCH_RESULTS) -> list[dict[s
                 results = DDGS(timeout=10).text(
                     q, max_results=max_results, backend=backend
                 )
-                items = list(results) if results else []
+                items = [r for r in (results or []) if is_usable_result(r)]
                 if items:
                     return items
             except Exception as exc:

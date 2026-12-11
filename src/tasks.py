@@ -353,6 +353,7 @@ def create_revise_task(
     extra_evidence: str = "",
 ) -> Task:
     opts = _resolve_options(language, options)
+    words = len(report.split())
     issue_block = "\n".join(f"- {i}" for i in issues)
     evidence_block = (
         "Additional evidence found by the Researcher for these problems "
@@ -369,8 +370,11 @@ def create_revise_task(
         f"{evidence_block}"
         "Rewrite the report fixing ONLY these problems: remove the unsupported statement, soften it "
         "to what the sources really say, or add the correct [n] citation if a source supports it. "
-        "Keep every section heading (as a Markdown '##' line), the section order, the tone and roughly the same length, and keep the numbered list with bold titles in the findings section. "
-        "Do NOT add new claims or new sources. Do not write a Sources section. "
+        "Keep every section heading (as a Markdown '##' line), the section order, the tone, and keep the numbered list with bold titles in the findings section. "
+        f"The current report has {words} words: keep it between {int(words * 0.8)} and {int(words * 1.2)} words. "
+        "Change only the flagged sentences; leave every other sentence exactly as it is. "
+        "Use the additional evidence only to support or correct the flagged sentences; do NOT add new findings, paragraphs or claims. "
+        "Write citations exactly as (Source [n]) or [n]. Do not write a Sources section. "
         "Output the complete corrected report only, with no introduction or comments. "
         f"{SOURCE_RULE} {_lang_rule(opts.language)}"
     )
