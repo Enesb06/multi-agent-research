@@ -267,9 +267,14 @@ tests/                  Birim ve uçtan uca testler
 
 ## Ekip
 
-| Kişi | Katkı |
-|---|---|
-| … | … |
+| Kişi | Sorumluluk | Dosyalar |
+|---|---|---|
+| Enes Burak Karakaş | Ajan akışı ve Critic → Researcher döngüsü, ana uygulama, ayarlar, Pixel Office köprüsü | `src/crew.py`, `app_pixel.py`, `src/config.py`, `src/pixel_bridge.py`, `patch_pixel_office.py` |
+| Esra Can Ünal | Ajanlar ve promptlar (Planner, Researcher, Analyst, Writer, Critic rolleri ve görev talimatları), arayüz tasarımı | `src/agents.py`, `src/tasks.py`, `src/ui.py`, `src/atmosphere.py` |
+| Emir Özuyanık | Web araması ve kaynaklar (Tavily, DuckDuckGo, sayfa okuma), değerlendirme betiği, PDF çıktısı, geçmiş, standart mod | `src/search.py`, `eval/`, `src/pdf_report.py`, `src/history.py`, `app.py` |
+| Cerenay Kocata | Critic doğrulaması: atıf ve sayı kontrolleri, yanlış alarm eleme, revizyon doğrulama; birim ve uçtan uca testler | `src/review.py`, `tests/` |
+
+SENG 481 – Introduction to Generative AI, final projesi.
 
 ## Lisans
 

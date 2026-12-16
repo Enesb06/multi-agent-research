@@ -31,7 +31,7 @@ from src.ui import (
 )
 
 st.set_page_config(
-    page_title="Multi-Agent Research Studio",
+    page_title="Multi-Agent Research Assistant",
     layout="centered",
     initial_sidebar_state="expanded",
 )
@@ -134,7 +134,7 @@ with st.sidebar:
 
 office_online, _ = is_pixel_office_online()
 render_header(
-    kicker="Multi-Agent Research Studio",
+    kicker="Multi-Agent Research Assistant",
     title="Çok Ajanlı Araştırma Asistanı",
     subtitle=(
         "Web kaynaklarından kanıt toplayan, bulguları karşılaştıran ve "
