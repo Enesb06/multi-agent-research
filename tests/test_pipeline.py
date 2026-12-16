@@ -77,3 +77,35 @@ def test_pipeline_with_fake_llm(monkeypatch):
     assert review["revised"] is True and review["unresolved"] == []
     assert "## Analiz" in out.body
     assert any(stage == "critic" and state == "done" for stage, state, _ in steps)
+
+
+def test_loose_citations_and_bloated_revision(monkeypatch):
+    """Writer uses '(1)' citations and the revision balloons: both are handled in code."""
+    loose = REPORT.replace("(Kaynak [1])", "(1)").replace("(Kaynak [2])", "(2)")
+    bloated = loose.replace(
+        "## Analiz\n", "## Analiz\n" + "Bu konuda çok fazla ek açıklama yapılabilir. " * 120 + "\n"
+    )
+
+    def agent(a, task):
+        d = task.description
+        if "Write a structured report" in d:
+            return loose
+        if "Rewrite the report fixing ONLY" in d:
+            assert "keep it between" in d  # revizyon promptunda uzunluk sınırı var
+            return bloated
+        if "Condense this report" in d:
+            return loose.replace("Öğrencilerin çoğu yapay zekayı ödevlerde kullanıyor. (2)", "Öğrenciler yapay zekayı ödevlerde kullanıyor. (3)")
+        return fake_agent(a, task)
+
+    monkeypatch.setattr(crew, "_run_single_agent", agent)
+    monkeypatch.setattr(crew, "search_web", lambda q, max_results=6: [dict(NEW_SOURCE)] if "ödev" in q else [dict(s) for s in SOURCES])
+    monkeypatch.setattr(crew, "enrich_with_page_text", lambda results, top_n=3, max_chars=1800: [dict(r) for r in results])
+
+    out = crew.run_research("Yapay zekanın yükseköğretime etkileri", mode="pixel")
+    review = out.review
+
+    assert "(1)" not in out.body and "(Kaynak [2])" in out.body   # atıflar normalize edildi
+    assert review["revised"] is True                              # şişen revizyon kısaltılıp kabul edildi
+    assert "shorten" in out.step_timings
+    assert len(out.body.split()) < 200
+    assert "%50" not in out.body                                  # sayı kontrolü (1) biçiminde de çalıştı

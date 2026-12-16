@@ -176,9 +176,41 @@ def _listify_findings(text: str, language: str) -> str:
     return "\n".join(out)
 
 
-def polish_report(text: str, language: str = "English") -> str:
-    """Başlıkları düzelt + Bulgular'ı numaralı listeye çevir (deterministik, LLM yok)."""
-    return _listify_findings(normalize_headings(text), language)
+def polish_report(text: str, language: str = "English", n_sources: int = 0) -> str:
+    """Başlıkları düzelt + Bulgular'ı numaralı listeye çevir (deterministik, LLM yok).
+
+    `n_sources` verilirse '(1)', '(2, 5)', '(Source 3)' gibi atıflar da '[n]' biçimine çevrilir.
+    """
+    text = _listify_findings(normalize_headings(text), language)
+    if n_sources:
+        text = normalize_citations(text, n_sources, language)
+    return text
+
+
+# Küçük modeller bazen '(Kaynak [1])' yerine '(1)', '(2, 5)' veya '(Source: 3)' yazıyor.
+# O zaman atıf kontrolleri cümlenin kaynağını bulamıyor (09.12 22:18 çalıştırması).
+_LOOSE_CITATION = re.compile(
+    r"\(\s*(?:(?:Kaynak(?:lar)?|Sources?|Refs?\.?)\s*:?\s*)?"
+    r"(\d{1,2}(?:\s*(?:,|;|&|\band\b|\bve\b)\s*\d{1,2})*)\s*\)",
+    re.IGNORECASE,
+)
+
+
+def normalize_citations(text: str, n_sources: int, language: str = "English") -> str:
+    """'(1)', '(2, 5)', '(Source 3)' -> '(Kaynak [1])' / '(Source [2, 5])'.
+
+    Only parentheses that contain nothing but small numbers, all of which are valid
+    source numbers, are changed; '(2025)' or '(45)' with 6 sources stay as they are.
+    """
+    label = "Kaynak" if language == "Turkish" else "Source"
+
+    def repl(match: re.Match) -> str:
+        nums = [int(n) for n in re.findall(r"\d+", match.group(1))]
+        if not nums or not all(1 <= n <= n_sources for n in nums):
+            return match.group(0)
+        return f"({label} [{', '.join(str(n) for n in dict.fromkeys(nums))}])"
+
+    return _LOOSE_CITATION.sub(repl, text)
 
 # ================================================================ Critic doğrulama yardımcıları
 # Aşağıdaki fonksiyonlar da LLM çağırmaz. Kayıtlı bir çıktıda rapor, kaynağı "beşte biri"

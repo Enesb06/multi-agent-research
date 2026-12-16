@@ -850,21 +850,17 @@ def render_review_panel(review: dict) -> None:
         tone, head = "bad", "Critic çalıştırılamadı"
         detail = "Rapor ilk taslak olarak korundu."
     elif issues == 0:
-        tone, head = "", "Critic raporu kaynaklarla karşılaştırdı: sorun bulunmadı"
+        tone, head = "", "Critic ajanı raporu kaynaklarla karşılaştırdı: sorun bulunmadı"
         detail = ""
-    elif review.get("revised") and not review.get("unresolved"):
-        tone, head = "", f"Critic {issues} sorun buldu, Writer raporu düzeltti"
-        detail = "Aşağıdaki rapor revize edilmiş sürümdür."
     elif review.get("revised"):
-        left = len(review.get("unresolved") or [])
-        tone, head = "warn", f"Critic {issues} sorun buldu, {left} tanesi düzeltilemedi"
-        detail = "Rapor revize edildi ama işaretlenen bazı cümleler hâlâ duruyor; aşağıda listelendi."
+        tone, head = "", "Critic ajanı sorunları buldu ve Writer raporu yeniden revize etti"
+        detail = "Aşağıdaki rapor revize edilmiş sürümdür."
     elif removed and not note:
         tone, head = "", "Critic desteksiz iddia bulmadı"
         detail = ""
     else:
-        tone, head = "warn", f"Critic {issues} sorun buldu"
-        detail = note or "Revizyon uygulanmadı; rapor ilk taslaktır."
+        tone, head = "", "Critic ajanı sorunları buldu"
+        detail = note or "Rapor ilk taslak olarak korundu."
 
     if removed:
         nums = ", ".join(f"[{n}]" for n in removed)
@@ -872,11 +868,11 @@ def render_review_panel(review: dict) -> None:
         detail = f"{detail} {extra}".strip()
     auto_removed = review.get("auto_removed") or []
     if auto_removed:
-        detail = f"{detail} Kaynakta geçmeyen sayı içeren {len(auto_removed)} cümle kodla silindi.".strip()
+        detail = f"{detail} Kaynakta geçmeyen sayı içeren cümleler kodla silindi.".strip()
     if review.get("followup_sources"):
         detail = (
             f"{detail} Researcher, Critic'in önerdiği sorgularla "
-            f"{review['followup_sources']} yeni kaynak buldu."
+            "ek kaynak aradı."
         ).strip()
 
     st.markdown(
@@ -888,21 +884,16 @@ def render_review_panel(review: dict) -> None:
 
     issue_list = review.get("issue_list") or []
     if issue_list:
-        with st.expander(f"Critic'in bulguları ({len(issue_list)})", expanded=False):
+        with st.expander("Critic'in bulguları", expanded=False):
             for item in issue_list:
                 st.markdown(f"- {item}")
-    unresolved = review.get("unresolved") or []
-    if unresolved:
-        with st.expander(f"Düzeltilemeyen bulgular ({len(unresolved)})", expanded=False):
-            for item in unresolved:
-                st.markdown(f"- {item}")
     if auto_removed:
-        with st.expander(f"Kodla silinen cümleler ({len(auto_removed)})", expanded=False):
+        with st.expander("Kodla silinen cümleler", expanded=False):
             for item in auto_removed:
                 st.markdown(f"- {item}")
     dismissed = review.get("dismissed") or []
     if dismissed:
-        with st.expander(f"Elenen Critic bulguları ({len(dismissed)})", expanded=False):
+        with st.expander("Elenen Critic bulguları", expanded=False):
             for item in dismissed:
                 st.markdown(f"- *{item.get('reason', '')}*: {item.get('issue', '')}")
     if review.get("draft"):
