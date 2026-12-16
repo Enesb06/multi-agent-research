@@ -17,6 +17,7 @@ from src.history import clear_history, list_history, save_history
 from src.pdf_report import make_pdf, save_pdf
 from src.pixel_bridge import is_pixel_office_online
 from src.review import polish_report
+from src.search import search_engine_name
 from src.tasks import ReportOptions
 from src.ui import (
     apply_editorial_theme,
@@ -106,6 +107,7 @@ with st.sidebar:
         help="Writer'dan sonra 5. ajan raporu kaynaklarla karşılaştırır; sorun bulursa Writer bir tur düzeltir (+1-2 dk).",
     )
     st.caption(f"Aktif LLM: `{OLLAMA_MODEL}`")
+    st.caption(f"Web araması: {search_engine_name()}")
     if CRITIC_MODEL != OLLAMA_MODEL or WRITER_MODEL != OLLAMA_MODEL:
         st.caption(f"Writer: `{WRITER_MODEL}` · Critic: `{CRITIC_MODEL}`")
 

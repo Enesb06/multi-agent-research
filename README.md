@@ -6,7 +6,7 @@ Yerel bir büyük dil modeli (LLM) kullanarak web araştırması yapan çok ajan
 
 - Beş ajanlı araştırma ekibi: Planner, Researcher, Analyst, Writer, Critic
 - Ollama üzerinden yerel LLM; ajan başına farklı model seçilebilir
-- Web araması (DuckDuckGo ve yedek arama motorları) ve sayfa metni okuma (trafilatura)
+- Web araması (Tavily API, yedek olarak DuckDuckGo ve diğer arama motorları) ve sayfa metni okuma (trafilatura)
 - Her bulguda numaralı kaynak atfı (`[1]`, `[2]` …) ve otomatik kaynakça
 - Critic denetimi: desteksiz iddiaları bulur, Writer raporu bir tur düzeltir
 - LLM'e bırakılmayan kod kontrolleri: geçersiz atıflar, kaynakta geçmeyen sayılar, Critic'in yanlış alarmları, düzeltilmeyen cümleler
@@ -119,7 +119,18 @@ python -m src.search
 
 `trafilatura yüklü: True` ve en az bir satırda `ok` görmelisiniz.
 
-### 4. (Opsiyonel) Pixel Office'u hazırlayın
+### 4. (Önerilen) Tavily arama anahtarını ekleyin
+
+Web araması varsayılan olarak DuckDuckGo ile yapılır. DuckDuckGo resmi bir API değildir ve zaman zaman sonuç döndürmez. Daha güvenilir arama için ücretsiz bir Tavily anahtarı ekleyin:
+
+1. https://app.tavily.com adresinde ücretsiz hesap açın (kart gerekmez, ayda 1.000 arama).
+2. Proje klasöründeki `.env.example` dosyasını kopyalayıp adını `.env` yapın.
+3. `TAVILY_API_KEY=` satırına anahtarınızı yazın: `TAVILY_API_KEY=tvly-...`
+4. Kontrol: `python -m src.search` çıktısında `Arama kaynağı: Tavily (yedek: DuckDuckGo)` ve `Tavily testi: 2 sonuç` görmelisiniz.
+
+Anahtar varsa önce Tavily kullanılır; Tavily hata verirse ya da sonuç döndürmezse otomatik olarak DuckDuckGo'ya geçilir. Tavily sayfa metnini de döndürdüğü için botları engelleyen sitelerin tam metni de okunabilir. Dil modeli her durumda yerelde (Ollama) çalışır; Tavily'ye yalnızca arama sorgusu gider. `.env` dosyası `.gitignore`'dadır, anahtarı GitHub'a yüklemeyin.
+
+### 5. (Opsiyonel) Pixel Office'u hazırlayın
 
 Pixel Office'a araştırma olaylarını alan küçük bir uç nokta (`POST /api/bridge`) eklenmesi gerekir. Bir kez çalıştırın:
 
@@ -147,7 +158,7 @@ Pixel Office'un **Modeller** bölümünde Ollama sağlayıcısını tanımlayın
 
 **Equipo / Ekip** bölümünde **Planner, Researcher, Analyst, Writer** adlı ajanları oluşturun. **Critic** adlı bir ajan da eklerseniz Critic adımı ofiste görünür; eklemezseniz Critic yine çalışır, yalnızca ofiste gösterilmez.
 
-### 5. Uygulamayı başlatın
+### 6. Uygulamayı başlatın
 
 ```bash
 python -m streamlit run app_pixel.py
@@ -163,6 +174,7 @@ Tarayıcıda http://localhost:8501 adresini açın.
 | `WRITER_MODEL` | `OLLAMA_MODEL` | Writer'ın modeli; makine kaldırıyorsa `ollama/qwen2.5:7b` rapor kalitesini belirgin biçimde artırır |
 | `CRITIC_MODEL` | `OLLAMA_MODEL` | Critic'in modeli; Writer'dan farklı bir model denetimi güçlendirir (ör. `ollama/llama3.2:3b`) |
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | Ollama adresi |
+| `TAVILY_API_KEY` | boş | Tavily arama anahtarı; boşsa yalnızca DuckDuckGo kullanılır (`.env` dosyasına yazılabilir) |
 | `MAX_SEARCH_RESULTS` | `6` | En fazla web kaynağı |
 | `FETCH_PAGES` | `3` | Tam metni okunacak kaynak sayısı (0 = yalnızca arama özetleri) |
 | `FOLLOWUP_QUERIES` | `2` | Critic → Researcher döngüsündeki en fazla ek sorgu (0 = döngü kapalı) |
@@ -219,7 +231,7 @@ Yapılandırmalar: `baseline` (standart mod), `no_critic`, `critic`, `critic_nol
 - **Kaynak kalitesi:** Arama sonuçlarının bir kısmı PDF ya da botları engelleyen sitelerdir (ResearchGate, Scribd); bunların tam metni okunamaz ve yalnızca arama özeti kullanılır. Arayüz her kaynağın tam metninin okunup okunmadığını gösterir.
 - **Doğrulama sınırları:** Sayı kontrolü yazıyla yazılmış oranları (ör. "beşte bir" ile "%20") eşleştirmez; bu durumda doğru bir cümle de işaretlenebilir. Yanlış alarm elemesi kelime örtüşmesine dayanır; anlamca farklı ama aynı kelimeleri kullanan bir cümleyi kaçırabilir.
 - **Prompt injection:** Web metni prompta girer. Kaynaklar `<source>` etiketleriyle ayrılır ve modellere içlerindeki talimatlara uymamaları söylenir; bu önlem riski azaltır ama tamamen ortadan kaldırmaz.
-- **Arama:** Reklam ve yönlendirme bağlantıları (ör. `bing.com/aclick`) ile tam adresi olmayan sonuçlar kaynak olarak kullanılmaz, çünkü okuyucu bu kaynakları doğrulayamaz. DuckDuckGo tabanlı arama zaman zaman sonuç döndürmeyebilir. Hiç sonuç yoksa uydurma kaynak üretmemek için araştırma durdurulur.
+- **Arama:** Tavily anahtarı yoksa arama DuckDuckGo tabanlı `ddgs` kütüphanesiyle yapılır; bu resmi bir API değildir ve engellenebilir. Reklam ve yönlendirme bağlantıları (ör. `bing.com/aclick`) ile tam adresi olmayan sonuçlar kaynak olarak kullanılmaz, çünkü okuyucu bu kaynakları doğrulayamaz. Hiç sonuç yoksa uydurma kaynak üretmemek için araştırma durdurulur.
 
 ## Proje yapısı
 
