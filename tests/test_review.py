@@ -155,3 +155,18 @@ def test_validate_revision_rejects_lost_heading():
     original = "## Özet\nmetin metin metin\n\n## Analiz\nmetin metin metin"
     ok, reason = validate_revision(original, "## Özet\nmetin metin metin metin metin")
     assert not ok and "Analiz" in reason
+
+
+def test_remove_sentences_renumbers_findings():
+    from src.review import remove_sentences
+
+    report = (
+        "## Bulgular\n"
+        "1. **A**: Çalışanların %50'sinden fazlası etkileniyor. (Kaynak [1])\n"
+        "2. **B**: Ankete 400 öğrenci katıldı. (Kaynak [2])\n"
+        "3. **C**: Öğrenciler yapay zekayı kullanıyor. (Kaynak [2])\n\n"
+        "## Sonuç\nDaha fazla araştırma gerekli."
+    )
+    text, removed = remove_sentences(report, ["Çalışanların %50'sinden fazlası etkileniyor."])
+    assert removed
+    assert "1. **B**" in text and "2. **C**" in text and "3." not in text

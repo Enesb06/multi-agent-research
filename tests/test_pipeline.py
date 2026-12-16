@@ -109,3 +109,25 @@ def test_loose_citations_and_bloated_revision(monkeypatch):
     assert "shorten" in out.step_timings
     assert len(out.body.split()) < 200
     assert "%50" not in out.body                                  # sayı kontrolü (1) biçiminde de çalıştı
+
+
+def test_standard_mode_stops_without_sources(monkeypatch):
+    """Standart mod da arama sonucu yoksa uydurma rapor yazmamalı."""
+    import pytest
+
+    monkeypatch.setattr(crew, "search_web", lambda q, max_results=6: [])
+    with pytest.raises(RuntimeError, match="sonuç alınamadı"):
+        crew.run_research("Yapay zekanın yükseköğretime etkileri", mode="standard")
+
+
+def test_collect_sources_drops_same_paper_from_other_sites(monkeypatch):
+    batches = {
+        "a": [{"title": "Impact of LLMs on Team Collaboration in Software Development", "href": "https://arxiv.org/html/1"}],
+        "b": [
+            {"title": "(PDF) Impact of LLMs on Team Collaboration in Software Development - ResearchGate", "href": "https://researchgate.net/x"},
+            {"title": "Large language model - Wikipedia", "href": "https://en.wikipedia.org/wiki/LLM"},
+        ],
+    }
+    monkeypatch.setattr(crew, "search_web", lambda q, max_results=6: batches[q])
+    out = crew._collect_sources(["a", "b"], max_results=6)
+    assert [r["href"] for r in out] == ["https://arxiv.org/html/1", "https://en.wikipedia.org/wiki/LLM"]
