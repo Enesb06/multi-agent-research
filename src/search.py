@@ -1,14 +1,23 @@
 """Web search utilities, page-content extraction and source formatting."""
 
+import json
 import logging
 import re
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 from urllib.parse import urlparse
+from urllib.request import Request, urlopen
 
 from ddgs import DDGS
 
-from src.config import FETCH_PAGES, FETCH_TIMEOUT, MAX_SEARCH_RESULTS, PAGE_EXCERPT_CHARS
+from src.config import (
+    FETCH_PAGES,
+    FETCH_TIMEOUT,
+    MAX_SEARCH_RESULTS,
+    PAGE_EXCERPT_CHARS,
+    TAVILY_API_KEY,
+    TAVILY_TIMEOUT,
+)
 
 LOG = logging.getLogger(__name__)
 
@@ -71,8 +80,67 @@ def is_usable_result(item: dict[str, Any]) -> bool:
     return not any(marker in href.lower() for marker in _AD_MARKERS)
 
 
+TAVILY_URL = "https://api.tavily.com/search"
+
+
+def search_engine_name() -> str:
+    """Arayüzde gösterilecek arama kaynağı."""
+    return "Tavily (yedek: DuckDuckGo)" if TAVILY_API_KEY else "DuckDuckGo"
+
+
+def tavily_search(query: str, max_results: int = MAX_SEARCH_RESULTS) -> list[dict[str, Any]]:
+    """Search with the Tavily API (official search API for AI agents).
+
+    Returns results in the same shape as DDGS (title, href, body). Tavily also sends
+    the cleaned page text (raw_content); when present it is stored as `content`, so
+    the page does not need to be downloaded again (sites that block our downloader
+    still get full text). Returns [] when there is no key or the request fails.
+    """
+    if not TAVILY_API_KEY:
+        return []
+    payload = {
+        "query": query[:400],
+        "max_results": max(1, min(int(max_results), 20)),
+        "search_depth": "basic",  # 1 kredi; "advanced" 2 kredi
+        "include_raw_content": "text",
+    }
+    req = Request(
+        TAVILY_URL,
+        data=json.dumps(payload).encode("utf-8"),
+        method="POST",
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {TAVILY_API_KEY}"},
+    )
+    try:
+        with urlopen(req, timeout=TAVILY_TIMEOUT) as response:
+            data = json.load(response)
+    except Exception as exc:
+        LOG.warning("Tavily araması başarısız, DuckDuckGo denenecek: %s", exc)
+        return []
+
+    items: list[dict[str, Any]] = []
+    for r in data.get("results") or []:
+        item: dict[str, Any] = {
+            "title": (r.get("title") or "").strip() or "Untitled",
+            "href": (r.get("url") or "").strip(),
+            "body": (r.get("content") or "").strip(),
+            "engine": "tavily",
+        }
+        raw = (r.get("raw_content") or "").strip()
+        if len(raw) >= _MIN_PAGE_CHARS:
+            item["content"] = _trim(raw, PAGE_EXCERPT_CHARS)
+            item["page_fetched"] = True
+            item["fetch_status"] = "ok"
+        if is_usable_result(item):
+            items.append(item)
+    return items
+
+
 def search_web(topic: str, max_results: int = MAX_SEARCH_RESULTS) -> list[dict[str, Any]]:
-    """Search the web using DDGS with backend and simplified-query fallbacks."""
+    """Search the web: Tavily first (if a key is set), then DDGS with backend and query fallbacks."""
+    items = tavily_search(topic, max_results=max_results)
+    if items:
+        return items
+
     queries = [topic]
     short_query = _simplify_query(topic)
     if short_query and short_query != topic:
@@ -86,7 +154,7 @@ def search_web(topic: str, max_results: int = MAX_SEARCH_RESULTS) -> list[dict[s
                 results = DDGS(timeout=10).text(
                     q, max_results=max_results, backend=backend
                 )
-                items = [r for r in (results or []) if is_usable_result(r)]
+                items = [{**r, "engine": backend} for r in (results or []) if is_usable_result(r)]
                 if items:
                     return items
             except Exception as exc:
@@ -175,11 +243,13 @@ def enrich_with_page_text(
     if not _TF_AVAILABLE:
         LOG.warning("trafilatura kurulu değil; yalnızca arama özetleri kullanılacak (pip install trafilatura).")
         for r in out:
-            r["fetch_status"] = "trafilatura_missing"
+            if not r.get("page_fetched"):
+                r["fetch_status"] = "trafilatura_missing"
         return out
 
-    pending = [i for i, r in enumerate(out) if r.get("href")]
-    successes = 0
+    # Tavily sayfa metnini zaten getirdiyse o kaynak yeniden indirilmez
+    successes = sum(1 for r in out if r.get("page_fetched"))
+    pending = [i for i, r in enumerate(out) if r.get("href") and not r.get("page_fetched")]
     while pending and successes < top_n:
         batch, pending = pending[: top_n - successes], pending[top_n - successes:]
         with ThreadPoolExecutor(max_workers=len(batch)) as pool:
@@ -255,6 +325,10 @@ if __name__ == "__main__":  # Teşhis: python -m src.search <url> [<url> ...]
 
     logging.basicConfig(level=logging.INFO)
     print(f"trafilatura yüklü: {_TF_AVAILABLE} {_TF_IMPORT_ERROR}")
+    print(f"Arama kaynağı: {search_engine_name()}")
+    if TAVILY_API_KEY:
+        test = tavily_search("large language models", max_results=2)
+        print(f"Tavily testi: {len(test)} sonuç" + ("" if test else " (anahtarı ve interneti kontrol edin)"))
     for arg in sys.argv[1:] or ["https://tr.wikipedia.org/wiki/Yapay_zek%C3%A2"]:
         text, status = fetch_page_text_with_reason(arg)
         print(f"{status:>18}  {len(text):>5} karakter  {arg}")

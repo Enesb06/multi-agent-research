@@ -825,6 +825,8 @@ def render_sources(sources: list[dict]) -> None:
         body = (item.get("body") or "").strip()
         domain = urlparse(href).netloc.removeprefix("www.") or "web"
         read_label = "tam metin okundu" if item.get("page_fetched") else "yalnızca arama özeti"
+        if item.get("engine") == "tavily":
+            read_label += " · Tavily"
         st.markdown(
             f'<div class="source-card">'
             f'<div class="source-top">'

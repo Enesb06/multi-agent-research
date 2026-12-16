@@ -4,6 +4,23 @@ import os
 from pathlib import Path
 from crewai import LLM
 
+def _load_dotenv(path: Path = Path(__file__).resolve().parent.parent / ".env") -> None:
+    """Proje klasöründeki .env dosyasını okur (KEY=değer satırları). Ek paket gerektirmez.
+
+    Ortamda zaten tanımlı olan değişkenlerin üzerine yazmaz.
+    """
+    if not path.is_file():
+        return
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
+
+
+_load_dotenv()
+
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL","ollama/qwen2.5:3b")
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
 LLM_TEMPERATURE = float(os.getenv("LLM_TEMPERATURE", "0.3"))
@@ -19,6 +36,11 @@ FOLLOWUP_QUERIES = int(os.getenv("FOLLOWUP_QUERIES", "2"))      # 0 = döngü ka
 FOLLOWUP_RESULTS = int(os.getenv("FOLLOWUP_RESULTS", "2"))      # sorgu başına ek kaynak
 
 MAX_SEARCH_RESULTS = int(os.getenv("MAX_SEARCH_RESULTS", "6"))
+
+# Tavily (opsiyonel): anahtar varsa web araması önce Tavily ile yapılır, sonuç gelmezse
+# DuckDuckGo zincirine düşülür. Anahtar yoksa yalnızca DuckDuckGo kullanılır.
+TAVILY_API_KEY = os.getenv("TAVILY_API_KEY", "").strip()
+TAVILY_TIMEOUT = int(os.getenv("TAVILY_TIMEOUT", "15"))
 
 # Sayfa içeriği çekme (trafilatura): ilk N sonucun gövde metni okunur.
 FETCH_PAGES = int(os.getenv("FETCH_PAGES", "3"))            # 0 = kapalı, sadece arama özetleri
