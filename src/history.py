@@ -12,6 +12,7 @@ HISTORY_DIR = OUTPUTS_DIR / "history"
 
 
 def _slugify(text: str) -> str:
+    text = text.translate(str.maketrans("çğıöşüÇĞİÖŞÜâîû", "cgiosuCGIOSUaiu"))
     slug = re.sub(r"[^a-zA-Z0-9_-]+", "_", text.strip()).strip("_").lower()
     return slug[:48] or "research"
 

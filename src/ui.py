@@ -7,6 +7,7 @@ from urllib.parse import urlparse
 import streamlit as st
 
 from src.atmosphere import AGENT_CHIPS_HTML, atmosphere_style
+from src.review import parse_issues
 
 _EDITORIAL_CSS = """
 <style>
@@ -724,7 +725,7 @@ def render_pipeline_stepper(
     statuses: dict[str, str],
     timings: dict[str, float] | None = None,
 ) -> str:
-    """Return animated HTML for the live 4-agent network (dark panel)."""
+    """Return animated HTML for the live agent network (4 agents, 5 with Critic)."""
     meta = _STEP_META + ((_CRITIC_META,) if "critic" in statuses else ())
     state_labels = {"pending": "Bekliyor", "running": "Çalışıyor", "done": "Tamam", "error": "Hata"}
     keys = [k for k, _, _ in meta]
@@ -738,7 +739,7 @@ def render_pipeline_stepper(
     elif done_n == len(keys):
         total = sum((timings or {}).values())
         headline = "Rapor hazır"
-        sub = "4 ajan görevini tamamladı" + (f" · toplam {total:.1f} sn" if total else "")
+        sub = f"{len(keys)} ajan görevini tamamladı" + (f" · toplam {total:.1f} sn" if total else "")
     elif running_n:
         idx = states.index("running")
         headline = f"{meta[idx][1].split('. ', 1)[-1]} çalışıyor"
@@ -875,6 +876,10 @@ def render_review_panel(review: dict) -> None:
             "ek kaynak aradı."
         ).strip()
 
+    unresolved = review.get("unresolved") or []
+    if unresolved:
+        tone = "warn"
+        detail = f"{detail} {len(unresolved)} sorun revizyonda düzeltilemedi; aşağıda listelendi.".strip()
     st.markdown(
         f'<div class="review-card {tone}"><b>{escape(head)}</b>'
         + (f"<small>{escape(detail)}</small>" if detail else "")
@@ -890,6 +895,10 @@ def render_review_panel(review: dict) -> None:
     if auto_removed:
         with st.expander("Kodla silinen cümleler", expanded=False):
             for item in auto_removed:
+                st.markdown(f"- {item}")
+    if unresolved:
+        with st.expander("Düzeltilemeyen sorunlar", expanded=True):
+            for item in unresolved:
                 st.markdown(f"- {item}")
     dismissed = review.get("dismissed") or []
     if dismissed:
@@ -933,6 +942,10 @@ def render_visual_analytics(
     analysis_words = len(traces.get("analyst", "").split())
     report_words = len(body.split())
 
+    critic_txt = (
+        f"{len(parse_issues(traces['critic']))} bulgu" if traces.get("critic") else "çalışmadı"
+    )
+
     def _time_txt(key: str) -> str:
         return f"{timings[key]:.1f} sn" if key in timings else "—"
 
@@ -940,7 +953,7 @@ def render_visual_analytics(
         '<div class="viz-card">'
         '<div class="viz-title">Çok Ajanlı Veri Akışı</div>'
         '<p class="viz-sub">Ajanlar arasındaki görev aktarımı ve üretilen çıktı yoğunluğu</p>'
-        '<svg viewBox="0 0 820 118" width="100%" xmlns="http://www.w3.org/2000/svg">'
+        '<svg viewBox="0 0 1030 118" width="100%" xmlns="http://www.w3.org/2000/svg">'
         '<line x1="170" y1="54" x2="215" y2="54" stroke="#0F766E" stroke-width="2" class="flow-svg-line"/>'
         '<line x1="375" y1="54" x2="420" y2="54" stroke="#0F766E" stroke-width="2" class="flow-svg-line"/>'
         '<line x1="580" y1="54" x2="625" y2="54" stroke="#0F766E" stroke-width="2" class="flow-svg-line"/>'
@@ -960,6 +973,11 @@ def render_visual_analytics(
         '<text x="639" y="40" font-size="13" font-weight="600" fill="#0E1A2B" font-family="IBM Plex Sans, sans-serif">4. Writer</text>'
         f'<text x="639" y="60" font-size="11" fill="#566273" font-family="JetBrains Mono, monospace">{report_words} kelime rapor</text>'
         f'<text x="639" y="78" font-size="11" fill="#0F766E" font-family="JetBrains Mono, monospace">{escape(_time_txt("writer"))}</text>'
+        '<line x1="805" y1="54" x2="850" y2="54" stroke="#0F766E" stroke-width="2" class="flow-svg-line"/>'
+        '<rect x="850" y="16" width="170" height="76" rx="10" fill="#F3F5F7" stroke="#C5CCD6" stroke-width="1.2"/>'
+        '<text x="864" y="40" font-size="13" font-weight="600" fill="#0E1A2B" font-family="IBM Plex Sans, sans-serif">5. Critic</text>'
+        f'<text x="864" y="60" font-size="11" fill="#566273" font-family="JetBrains Mono, monospace">{escape(critic_txt)}</text>'
+        f'<text x="864" y="78" font-size="11" fill="#0F766E" font-family="JetBrains Mono, monospace">{escape(_time_txt("critic"))}</text>'
         '</svg>'
         '</div>'
     )

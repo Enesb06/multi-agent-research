@@ -485,4 +485,22 @@ def remove_sentences(report: str, sentences: list[str]) -> tuple[str, list[str]]
         if line.strip() and _LIST_PREFIX.match(line) and not core:
             continue  # içi boşalan madde
         lines.append(re.sub(r"[ \t]{2,}", " ", line).rstrip())
-    return "\n".join(lines), removed
+    return renumber_lists("\n".join(lines)), removed
+
+
+_NUMBERED_ITEM = re.compile(r"^(\s*)\d+([.)])\s+")
+
+
+def renumber_lists(text: str) -> str:
+    """Renumber each numbered list from 1 (a removed item must not leave '2. 3. 5.')."""
+    out: list[str] = []
+    counter = 0
+    for line in text.splitlines():
+        m = _NUMBERED_ITEM.match(line)
+        if m:
+            counter += 1
+            line = f"{m.group(1)}{counter}{m.group(2)} " + line[m.end():]
+        elif line.strip().startswith("#"):
+            counter = 0
+        out.append(line)
+    return "\n".join(out)

@@ -95,6 +95,14 @@ def _extract_subqueries(topic: str, plan_text: str, max_subqueries: int = 2) -> 
     return queries
 
 
+def _title_key(title: str) -> str:
+    """Normalised title for duplicate detection ('(PDF) X - ResearchGate' == 'X - arXiv')."""
+    title = re.sub(r"^\s*\((?:pdf|html)\)\s*", "", title, flags=re.IGNORECASE)
+    title = re.split(r"\s+[-|–—]\s+", title)[0]  # site adını at
+    key = re.sub(r"\W+", "", title.casefold())
+    return key[:60] if len(key) >= 20 else ""  # kısa/genel başlıklarla eşleştirme yapma
+
+
 def _collect_sources(queries: list[str], max_results: int) -> list[dict[str, Any]]:
     """Search every query and merge results round-robin, deduplicated by URL.
 
@@ -106,16 +114,20 @@ def _collect_sources(queries: list[str], max_results: int) -> list[dict[str, Any
 
     merged: list[dict[str, Any]] = []
     seen_urls: set[str] = set()
+    seen_titles: set[str] = set()
     for rank in range(max((len(b) for b in batches), default=0)):
         for batch in batches:
             if rank >= len(batch):
                 continue
             item = batch[rank]
             href = (item.get("href") or "").strip()
-            if href and href in seen_urls:
-                continue
+            title_key = _title_key(item.get("title") or "")
+            if (href and href in seen_urls) or (title_key and title_key in seen_titles):
+                continue  # aynı makalenin arXiv abs/html veya ResearchGate kopyası
             if href:
                 seen_urls.add(href)
+            if title_key:
+                seen_titles.add(title_key)
             merged.append(item)
             if len(merged) >= max_results:
                 return merged
@@ -441,7 +453,13 @@ def run_research(
     if mode == "standard":
         t0 = time.perf_counter()
         notify("researcher", "running", "Web kaynakları taranıyor...")
-        results = enrich_with_page_text(search_web(topic, max_results=max_results))
+        results = search_web(topic, max_results=max_results)
+        if not results:
+            notify("researcher", "error", "Web aramasından sonuç alınamadı.")
+            raise RuntimeError(
+                "Web aramasından sonuç alınamadı. Uydurma kaynak üretmemek için işlem durduruldu."
+            )
+        results = enrich_with_page_text(results)
         sources = format_sources(results)
         timings["search"] = round(time.perf_counter() - t0, 2)
 
