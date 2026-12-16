@@ -56,3 +56,67 @@ def test_format_sources_wraps_and_numbers():
 def test_source_text_combines_fields():
     item = {"title": "Başlık", "body": "özet", "content": "tam metin"}
     assert search.source_text(item) == "Başlık özet tam metin"
+
+
+class _FakeResponse:
+    def __init__(self, data):
+        import json as _json
+        self._raw = _json.dumps(data).encode("utf-8")
+
+    def read(self, *a):
+        return self._raw
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def test_tavily_used_first_and_page_text_reused(monkeypatch):
+    calls = []
+
+    def fake_urlopen(req, timeout=0):
+        calls.append(req)
+        return _FakeResponse({"results": [
+            {"title": "A", "url": "https://a.org/x", "content": "özet", "raw_content": "tam metin " * 50},
+            {"title": "Reklam", "url": "https://www.bing.com/aclick?x", "content": "r"},
+        ]})
+
+    monkeypatch.setattr(search, "TAVILY_API_KEY", "tvly-test")
+    monkeypatch.setattr(search, "urlopen", fake_urlopen)
+    monkeypatch.setattr(search, "DDGS", lambda **k: (_ for _ in ()).throw(AssertionError("DDGS çağrılmamalı")))
+
+    out = search.search_web("konu", max_results=4)
+    assert [r["href"] for r in out] == ["https://a.org/x"]          # reklam elendi
+    assert out[0]["page_fetched"] and out[0]["engine"] == "tavily"
+    assert calls[0].get_header("Authorization") == "Bearer tvly-test"
+
+    monkeypatch.setattr(search, "_TF_AVAILABLE", True)
+    monkeypatch.setattr(search, "fetch_page_text_with_reason", lambda *a, **k: (_ for _ in ()).throw(AssertionError("yeniden indirilmemeli")))
+    enriched = search.enrich_with_page_text(out, top_n=1)
+    assert search.count_fetched(enriched) == 1
+
+
+def test_falls_back_to_ddgs_when_tavily_fails(monkeypatch):
+    def broken(req, timeout=0):
+        raise OSError("ağ yok")
+
+    class FakeDDGS:
+        def __init__(self, **k):
+            pass
+
+        def text(self, q, max_results, backend):
+            return [{"title": "D", "href": "https://d.org", "body": "b"}]
+
+    monkeypatch.setattr(search, "TAVILY_API_KEY", "tvly-test")
+    monkeypatch.setattr(search, "urlopen", broken)
+    monkeypatch.setattr(search, "DDGS", FakeDDGS)
+    out = search.search_web("konu")
+    assert out[0]["href"] == "https://d.org" and out[0]["engine"] == "auto"
+
+
+def test_no_key_means_ddgs_only(monkeypatch):
+    monkeypatch.setattr(search, "TAVILY_API_KEY", "")
+    assert search.tavily_search("konu") == []
+    assert search.search_engine_name() == "DuckDuckGo"
