@@ -6,6 +6,7 @@ destroy the report?) is checked here instead of trusting the model.
 """
 
 import re
+from difflib import SequenceMatcher
 
 # [1], [1, 2], [1;2]  (yıl gibi 3+ haneli sayıları kasıtlı olarak eşleştirmez)
 _CITATION_GROUP = re.compile(r"\[(\d{1,2}(?:\s*[,;]\s*\d{1,2})*)\]")
@@ -184,7 +185,56 @@ def polish_report(text: str, language: str = "English", n_sources: int = 0) -> s
     text = _listify_findings(normalize_headings(text), language)
     if n_sources:
         text = normalize_citations(text, n_sources, language)
-    return text
+    text = unbold_full_items(text)
+    return drop_repeated_conclusion(text)
+
+
+# Model bazen "**kısa başlık**: açıklama" yerine bütün cümleyi kalın yazıyor; okunmuyor.
+_FULL_BOLD_ITEM = re.compile(
+    r"^(\s*\d+[.)]\s+)\*\*([^*]{40,})\*\*(\s*[.:;]?\s*(?:\((?:Kaynak|Source)[^)]*\))?\s*\.?)\s*$"
+)
+
+
+def unbold_full_items(text: str) -> str:
+    """'1. **Uzun bir cümlenin tamamı.** (Source [1])' -> kalınlığı kaldır."""
+    out = []
+    for line in text.splitlines():
+        m = _FULL_BOLD_ITEM.match(line)
+        if m and ":" not in m.group(2):
+            line = f"{m.group(1)}{m.group(2)}{m.group(3)}"
+        out.append(line)
+    return "\n".join(out)
+
+
+_SUMMARY_HEADS = {"özet", "summary", "ozet"}
+_CONCLUSION_HEADS = {"sonuç", "conclusion", "sonuc"}
+
+
+def drop_repeated_conclusion(text: str, min_ratio: float = 0.85) -> str:
+    """Sonuç bölümünde Özet'teki bir cümleyi neredeyse aynen tekrar eden cümleleri çıkar.
+
+    Bölümde en az bir cümle kalır; başka hiçbir yere dokunulmaz.
+    """
+    lines = text.splitlines()
+    heads = [(i, l[3:].strip().casefold()) for i, l in enumerate(lines) if l.startswith("## ")]
+    def section(names):
+        for k, (i, name) in enumerate(heads):
+            if name in names:
+                end = heads[k + 1][0] if k + 1 < len(heads) else len(lines)
+                return i + 1, end
+        return None
+    summ, concl = section(_SUMMARY_HEADS), section(_CONCLUSION_HEADS)
+    if not summ or not concl:
+        return text
+    summary_sents = [_norm_sentence(x) for x in _SENTENCE_SPLIT.split(" ".join(lines[summ[0]:summ[1]])) if x.strip()]
+    body = " ".join(l.strip() for l in lines[concl[0]:concl[1]] if l.strip())
+    sents = [x for x in _SENTENCE_SPLIT.split(body) if x.strip()]
+    keep = [x for x in sents if not any(
+        SequenceMatcher(None, _norm_sentence(x), s2).ratio() >= min_ratio for s2 in summary_sents)]
+    if not keep or len(keep) == len(sents):
+        return text
+    new_lines = lines[:concl[0]] + [" ".join(keep), ""] + lines[concl[1]:]
+    return "\n".join(new_lines).rstrip() + "\n"
 
 
 # Küçük modeller bazen '(Kaynak [1])' yerine '(1)', '(2, 5)' veya '(Source: 3)' yazıyor.

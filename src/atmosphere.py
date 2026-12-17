@@ -379,6 +379,9 @@ html, body { background: #060B16; }
 .stApp ::-webkit-scrollbar-track { background: transparent; }
 .stApp ::-webkit-scrollbar-thumb { background: rgba(127, 216, 204, .35); border-radius: 8px; }
 .stApp ::-webkit-scrollbar-thumb:hover { background: rgba(127, 216, 204, .6); }
+/* rapor kartı: ilk başlığın üstünde boşluk kalmasın */
+.st-key-report_card [data-testid="stMarkdownContainer"] > :first-child,
+.st-key-report_card h2:first-of-type { margin-top: 0 !important; padding-top: 0 !important; }
 /* Streamlit'in "Deploy" butonu */
 [data-testid="stAppDeployButton"] { display: none !important; }
 

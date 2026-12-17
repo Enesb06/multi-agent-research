@@ -263,7 +263,10 @@ def create_write_task(
     length_rule = (
         f"Target length: about {opts.target_words} words in total, hard maximum "
         f"{int(opts.target_words * 1.2)} words. Write about {per_section} words per section; "
-        "be concise and never repeat yourself."
+        "be concise and never repeat yourself. Write in an impersonal, third-person voice: "
+        "never use 'I' or 'we' (in Turkish no first-person verbs such as 'edemem' or 'bulduk'). "
+        "The conclusion must not copy sentences from the summary: state the overall answer "
+        "and what remains uncertain in new words."
     )
     extras = " ".join(extra_rules)
     skeleton = _format_skeleton(opts.language, sections)
