@@ -382,6 +382,18 @@ html, body { background: #060B16; }
 /* rapor kartı: ilk başlığın üstünde boşluk kalmasın */
 .st-key-report_card [data-testid="stMarkdownContainer"] > :first-child,
 .st-key-report_card h2:first-of-type { margin-top: 0 !important; padding-top: 0 !important; }
+/* sonuç başlığı: konu + dört bilgi kartı; metin kutudan taşmaz, dar ekranda 2x2 olur */
+.result-head { margin: .25rem 0 1.25rem 0; }
+.result-kicker { font-family: 'JetBrains Mono', monospace; font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; color: var(--accent); margin-bottom: .35rem; }
+.result-title { font-size: 1.35rem; font-weight: 600; color: var(--ink); line-height: 1.3; overflow-wrap: anywhere; }
+.result-focus { font-size: .85rem; color: var(--ink-muted); margin-top: .3rem; overflow-wrap: anywhere; }
+.result-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .75rem; margin-top: .9rem; }
+.result-card { background: rgba(255,255,255,.04); border: 1px solid var(--border); border-radius: 12px; padding: .8rem 1rem; min-width: 0; }
+.result-card-label { font-size: .78rem; color: var(--ink-muted); }
+.result-card-value { font-size: 1.55rem; font-weight: 600; color: var(--accent); line-height: 1.25; margin-top: .15rem; overflow-wrap: anywhere; }
+.result-card-value.small { font-size: 1.15rem; color: var(--ink); padding: .2rem 0 .1rem 0; }
+.result-card-sub { font-size: .78rem; color: var(--ink-muted); margin-top: .15rem; overflow-wrap: anywhere; }
+@media (max-width: 760px) { .result-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 /* Streamlit'in "Deploy" butonu */
 [data-testid="stAppDeployButton"] { display: none !important; }
 

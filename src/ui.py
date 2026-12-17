@@ -789,27 +789,46 @@ def render_metadata_bar(
     tone: str = "academic",
     target_words: int | None = None,
     focus_note: str = "",
+    pages_read: int | None = None,
+    agent_count: int | None = None,
 ) -> None:
+    """Sonuç başlığı: konu + dört bilgi kartı (kelime, kaynak, süre, dil·ton)."""
     lang_label = "Türkçe" if language == "Turkish" else "English"
-    tone_labels = {
-        "academic": "Akademik",
-        "clear": "Sade",
-        "technical": "Teknik",
-    }
-    words_label = (
-        f"{word_count} (hedef ~{target_words})" if target_words else str(word_count)
+    tone_labels = {"academic": "Akademik", "clear": "Sade", "technical": "Teknik"}
+
+    if pages_read is None or not source_count:
+        source_sub = ""
+    elif pages_read >= source_count:
+        source_sub = "tümü tam metin"
+    else:
+        source_sub = f"{pages_read} tam metin, {source_count - pages_read} özet"
+    secs = int(round(duration_seconds))
+    duration = f"{secs // 60} dk {secs % 60} sn" if secs >= 60 else f"{secs} sn"
+
+    def card(label: str, value: str, sub: str = "", small: bool = False) -> str:
+        value_cls = "result-card-value small" if small else "result-card-value"
+        return (
+            f'<div class="result-card"><div class="result-card-label">{escape(label)}</div>'
+            f'<div class="{value_cls}">{escape(value)}</div>'
+            + (f'<div class="result-card-sub">{escape(sub)}</div>' if sub else "")
+            + "</div>"
+        )
+
+    cards = "".join(
+        [
+            card("Kelime", str(word_count), f"hedef ~{target_words}" if target_words else ""),
+            card("Kaynak", str(source_count), source_sub),
+            card("Süre", duration, f"{agent_count} ajan" if agent_count else ""),
+            card("Dil · Ton", lang_label, tone_labels.get(tone, tone), small=True),
+        ]
     )
-    focus_html = f"<span>Odak: {escape(focus_note)}</span>" if focus_note.strip() else ""
+    focus_html = (
+        f'<div class="result-focus">Odak: {escape(focus_note)}</div>' if focus_note.strip() else ""
+    )
     st.markdown(
-        f'<div class="meta-strip">'
-        f'<span>Konu: {escape(topic)}</span>'
-        f'<span>Dil: {escape(lang_label)}</span>'
-        f'<span>Ton: {escape(tone_labels.get(tone, tone))}</span>'
-        f'<span>Kelime: {escape(words_label)}</span>'
-        f'<span>Kaynak: {source_count}</span>'
-        f'<span>Süre: {duration_seconds:.1f} sn</span>'
-        f'{focus_html}'
-        f'</div>',
+        f'<div class="result-head"><div class="result-kicker">Araştırma sonucu</div>'
+        f'<div class="result-title">{escape(topic)}</div>{focus_html}'
+        f'<div class="result-cards">{cards}</div></div>',
         unsafe_allow_html=True,
     )
 
@@ -881,7 +900,7 @@ def render_review_panel(review: dict) -> None:
     unresolved = review.get("unresolved") or []
     if unresolved:
         tone = "warn"
-        detail = f"{detail} {len(unresolved)} sorun revizyonda düzeltilemedi; aşağıda listelendi.".strip()
+        detail = f"{detail} {len(unresolved)} sorun revizyonda düzeltilemedi; ayrıntılar aşağıda.".strip()
     st.markdown(
         f'<div class="review-card {tone}"><b>{escape(head)}</b>'
         + (f"<small>{escape(detail)}</small>" if detail else "")
@@ -890,26 +909,35 @@ def render_review_panel(review: dict) -> None:
     )
 
     issue_list = review.get("issue_list") or []
-    if issue_list:
-        with st.expander("Critic'in bulguları", expanded=False):
-            for item in issue_list:
-                st.markdown(f"- {item}")
-    if auto_removed:
-        with st.expander("Kodla silinen cümleler", expanded=False):
-            for item in auto_removed:
-                st.markdown(f"- {item}")
-    if unresolved:
-        with st.expander("Düzeltilemeyen sorunlar", expanded=True):
-            for item in unresolved:
-                st.markdown(f"- {item}")
     dismissed = review.get("dismissed") or []
+    parts: list[tuple[str, str, object]] = []
+    if unresolved:
+        parts.append(("Düzeltilemeyen", f"{len(unresolved)} düzeltilemeyen sorun", unresolved))
+    if issue_list:
+        parts.append(("Critic'in bulguları", f"{len(issue_list)} bulgu", issue_list))
+    if auto_removed:
+        parts.append(("Kodla silinen cümleler", f"{len(auto_removed)} silinen cümle", auto_removed))
     if dismissed:
-        with st.expander("Elenen Critic bulguları", expanded=False):
-            for item in dismissed:
-                st.markdown(f"- *{item.get('reason', '')}*: {item.get('issue', '')}")
+        parts.append(("Elenen bulgular", f"{len(dismissed)} elenen bulgu", dismissed))
     if review.get("draft"):
-        with st.expander("İlk taslak (revizyon öncesi)", expanded=False):
-            st.markdown(review["draft"])
+        parts.append(("İlk taslak", "ilk taslak", review["draft"]))
+    if not parts:
+        return
+
+    # Ayrıntılar tek kutuda: rapor yukarıda kalır, her bölüm kendi sekmesinde açılır.
+    summary = " · ".join(p[1] for p in parts)
+    with st.expander(f"Denetim ayrıntıları · {summary}", expanded=False):
+        for tab, (name, _, content) in zip(st.tabs([p[0] for p in parts]), parts):
+            with tab:
+                if name == "İlk taslak":
+                    st.markdown(content)
+                elif name == "Elenen bulgular":
+                    for item in content:
+                        st.markdown(f"- *{item.get('reason', '')}*: {item.get('issue', '')}")
+                else:
+                    for item in content:
+                        st.markdown(f"- {item}")
+    return
 
 
 def render_agent_traces(traces: dict[str, str]) -> None:
