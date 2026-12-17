@@ -117,17 +117,20 @@ with st.sidebar:
     if not history_items:
         st.caption("Henüz kaydedilmiş araştırma yok.")
     else:
-        for idx, item in enumerate(history_items):
-            short_topic = item.get("topic", "Adsız")
-            if len(short_topic) > 36:
-                short_topic = short_topic[:35] + "…"
-            st.button(
-                f"{short_topic}\n({item.get('created_at', '')})",
-                key=f"hist_{idx}",
-                use_container_width=True,
-                on_click=_load_history_record,
-                args=(item,),
-            )
+        st.caption(f"Son {len(history_items)} araştırma · açmak için tıklayın")
+        # Liste kendi içinde kayar; kenar çubuğu uzamaz ve alttaki buton hep görünür.
+        with st.container(height=360, border=False):
+            for idx, item in enumerate(history_items):
+                short_topic = item.get("topic", "Adsız")
+                if len(short_topic) > 36:
+                    short_topic = short_topic[:35] + "…"
+                st.button(
+                    f"{short_topic}\n({item.get('created_at', '')})",
+                    key=f"hist_{idx}",
+                    use_container_width=True,
+                    on_click=_load_history_record,
+                    args=(item,),
+                )
         if st.button("Geçmişi Temizle", use_container_width=True):
             clear_history()
             st.rerun()
