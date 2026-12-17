@@ -383,7 +383,7 @@ html, body { background: #060B16; }
 .st-key-report_card [data-testid="stMarkdownContainer"] > :first-child,
 .st-key-report_card h2:first-of-type { margin-top: 0 !important; padding-top: 0 !important; }
 /* sonuç başlığı: konu + dört bilgi kartı; metin kutudan taşmaz, dar ekranda 2x2 olur */
-.result-head { margin: .25rem 0 1.25rem 0; }
+.result-head { margin: 2.75rem 0 1.25rem 0; }
 .result-kicker { font-family: 'JetBrains Mono', monospace; font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; color: var(--accent); margin-bottom: .35rem; }
 .result-title { font-size: 1.35rem; font-weight: 600; color: var(--ink); line-height: 1.3; overflow-wrap: anywhere; }
 .result-focus { font-size: .85rem; color: var(--ink-muted); margin-top: .3rem; overflow-wrap: anywhere; }
