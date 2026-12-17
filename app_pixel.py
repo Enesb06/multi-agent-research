@@ -11,7 +11,7 @@ from src.config import (
     PIXEL_OFFICE_WEB_URL,
 )
 from src.crew import ResearchOutput, run_research
-from src.history import clear_history, list_history, save_history
+from src.history import list_history, save_history
 from src.pdf_report import make_pdf, save_pdf
 from src.pixel_bridge import is_pixel_office_online
 from src.review import polish_report
@@ -121,9 +121,6 @@ with st.sidebar:
                 on_click=_load_history_record,
                 args=(item,),
             )
-        if st.button("Geçmişi Temizle", use_container_width=True):
-            clear_history()
-            st.rerun()
 
 office_online, _ = is_pixel_office_online()
 render_header(
