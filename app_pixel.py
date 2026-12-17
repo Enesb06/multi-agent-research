@@ -176,17 +176,10 @@ with st.expander("Rapor Özelleştirme Seçenekleri (Opsiyonel)", expanded=False
         "Özel Odak / Yönlendirme",
         placeholder="Örn: Özellikle maliyet, riskler ve yeni mezun fırsatlarına odaklan",
     )
-    c_opt1, c_opt2 = st.columns(2)
-    with c_opt1:
-        include_takeaways = st.checkbox(
-            'En başa "Öne Çıkan 3 Bulgu" ekle',
-            value=False,
-        )
-    with c_opt2:
-        include_open_questions = st.checkbox(
-            'Sonuna "Açık Kalan Sorular" ekle',
-            value=False,
-        )
+    include_open_questions = st.checkbox(
+        'Sonuna "Açık Kalan Sorular" ekle',
+        value=False,
+    )
 
 if "research_result" not in st.session_state and not start_clicked:
     st.markdown('<div class="section-label">Örnek Konular</div>', unsafe_allow_html=True)
@@ -209,7 +202,6 @@ if start_clicked and topic.strip():
         target_words=target_words,
         tone=tone,
         focus_note=focus_note.strip(),
-        include_takeaways=include_takeaways,
         include_open_questions=include_open_questions,
     )
 
