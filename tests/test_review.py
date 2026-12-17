@@ -170,3 +170,30 @@ def test_remove_sentences_renumbers_findings():
     text, removed = remove_sentences(report, ["Çalışanların %50'sinden fazlası etkileniyor."])
     assert removed
     assert "1. **B**" in text and "2. **C**" in text and "3." not in text
+
+
+def test_unbold_full_sentence_findings_but_keep_short_titles():
+    from src.review import unbold_full_items
+
+    text = (
+        "1. **The integration of LLMs into software development has the potential to transform work**. (Source [1])\n"
+        "2. **Hybrid workflows**: local models for routine tasks. (Source [2])"
+    )
+    out = unbold_full_items(text).splitlines()
+    assert out[0].startswith("1. The integration") and "**" not in out[0]
+    assert out[1].startswith("2. **Hybrid workflows**:")
+
+
+def test_conclusion_does_not_repeat_summary():
+    from src.review import drop_repeated_conclusion
+
+    report = (
+        "## Summary\nLocal LLMs are becoming practical for developers. They keep code private.\n\n"
+        "## Findings\n1. **A**: b. (Source [1])\n\n"
+        "## Conclusion\nLocal LLMs are becoming practical for developers. "
+        "Their quality still lags behind cloud models.\n"
+    )
+    out = drop_repeated_conclusion(report)
+    concl = out.split("## Conclusion")[1]
+    assert "becoming practical" not in concl and "still lags" in concl
+    assert out.split("## Conclusion")[0] == report.split("## Conclusion")[0]
