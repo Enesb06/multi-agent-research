@@ -367,6 +367,16 @@ html, body { background: #060B16; }
 }
 [data-testid="stSidebar"] > div { background: transparent !important; }
 [data-testid="stSidebar"] hr { border-color: var(--border); }
+/* üstteki boşluğu daralt (kapatma düğmesi yine görünür) */
+[data-testid="stSidebarHeader"] { height: 2.5rem; min-height: 0; padding-top: .5rem; padding-bottom: 0; }
+[data-testid="stSidebarUserContent"] { padding-top: .25rem; }
+/* kaydırma çubukları macOS'ta da hep görünsün */
+.stApp ::-webkit-scrollbar { width: 8px; height: 8px; }
+.stApp ::-webkit-scrollbar-track { background: transparent; }
+.stApp ::-webkit-scrollbar-thumb { background: rgba(127, 216, 204, .35); border-radius: 8px; }
+.stApp ::-webkit-scrollbar-thumb:hover { background: rgba(127, 216, 204, .6); }
+/* Streamlit'in "Deploy" butonu */
+[data-testid="stAppDeployButton"] { display: none !important; }
 
 /* --- hero: cam yüzey + dönen ışık çizgisi + parlayan başlık --- */
 .hero {
