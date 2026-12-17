@@ -6,18 +6,15 @@ Run: python -m streamlit run app_pixel.py
 import streamlit as st
 
 from src.config import (
-    CRITIC_MODEL,
     MAX_SEARCH_RESULTS,
     OLLAMA_MODEL,
     PIXEL_OFFICE_WEB_URL,
-    WRITER_MODEL,
 )
 from src.crew import ResearchOutput, run_research
 from src.history import clear_history, list_history, save_history
 from src.pdf_report import make_pdf, save_pdf
 from src.pixel_bridge import is_pixel_office_online
 from src.review import polish_report
-from src.search import search_engine_name
 from src.tasks import ReportOptions
 from src.ui import (
     apply_editorial_theme,
@@ -106,10 +103,6 @@ with st.sidebar:
         value=True,
         help="Writer'dan sonra 5. ajan raporu kaynaklarla karşılaştırır; sorun bulursa Writer bir tur düzeltir (+1-2 dk).",
     )
-    st.caption(f"Aktif LLM: `{OLLAMA_MODEL}`")
-    st.caption(f"Web araması: {search_engine_name()}")
-    if CRITIC_MODEL != OLLAMA_MODEL or WRITER_MODEL != OLLAMA_MODEL:
-        st.caption(f"Writer: `{WRITER_MODEL}` · Critic: `{CRITIC_MODEL}`")
 
     st.divider()
     st.markdown("### Araştırma Geçmişi")
@@ -117,20 +110,17 @@ with st.sidebar:
     if not history_items:
         st.caption("Henüz kaydedilmiş araştırma yok.")
     else:
-        st.caption(f"Son {len(history_items)} araştırma · açmak için tıklayın")
-        # Liste kendi içinde kayar; kenar çubuğu uzamaz ve alttaki buton hep görünür.
-        with st.container(height=360, border=False):
-            for idx, item in enumerate(history_items):
-                short_topic = item.get("topic", "Adsız")
-                if len(short_topic) > 36:
-                    short_topic = short_topic[:35] + "…"
-                st.button(
-                    f"{short_topic}\n({item.get('created_at', '')})",
-                    key=f"hist_{idx}",
-                    use_container_width=True,
-                    on_click=_load_history_record,
-                    args=(item,),
-                )
+        for idx, item in enumerate(history_items):
+            short_topic = item.get("topic", "Adsız")
+            if len(short_topic) > 36:
+                short_topic = short_topic[:35] + "…"
+            st.button(
+                f"{short_topic}\n({item.get('created_at', '')})",
+                key=f"hist_{idx}",
+                use_container_width=True,
+                on_click=_load_history_record,
+                args=(item,),
+            )
         if st.button("Geçmişi Temizle", use_container_width=True):
             clear_history()
             st.rerun()
