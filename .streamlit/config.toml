@@ -8,3 +8,6 @@ font = "sans serif"
 
 [browser]
 gatherUsageStats = false
+[client]
+# "Deploy" butonunu ve geliştirici menüsünü gizler
+toolbarMode = "minimal"
