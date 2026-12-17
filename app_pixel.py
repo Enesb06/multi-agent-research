@@ -282,7 +282,7 @@ if start_clicked and topic.strip():
 
 result = st.session_state.get("research_result")
 if result is not None:
-    st.divider()
+    review = result.review or {}
     render_metadata_bar(
         topic=result.topic,
         language=result.language,
@@ -292,16 +292,9 @@ if result is not None:
         tone=result.tone,
         target_words=result.target_words,
         focus_note=result.focus_note,
+        pages_read=result.pages_read,
+        agent_count=5 if review.get("enabled") else 4,
     )
-
-    n_sources, n_read = len(result.sources), result.pages_read
-    if n_sources and n_read >= n_sources:
-        st.caption(f"{n_sources} kaynağın tamamının tam metni okundu.")
-    elif n_sources:
-        st.caption(
-            f"{n_sources} kaynağın {n_read} tanesinin tam metni okundu; "
-            "diğerleri yalnızca arama özetiyle kullanıldı."
-        )
 
     tab_report, tab_sources, tab_viz, tab_traces, tab_raw = st.tabs(
         ["Rapor", "Kaynaklar", "Görsel Analiz", "Ajan Günlüğü", "Ham Markdown"]
