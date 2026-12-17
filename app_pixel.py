@@ -12,7 +12,7 @@ from src.config import (
 )
 from src.crew import ResearchOutput, run_research
 from src.history import list_history, save_history
-from src.pdf_report import make_pdf, save_pdf
+from src.pdf_report import make_pdf
 from src.pixel_bridge import is_pixel_office_online
 from src.review import polish_report
 from src.tasks import ReportOptions
@@ -130,7 +130,8 @@ render_header(
         "Web kaynaklarından kanıt toplayan, bulguları karşılaştıran ve "
         "yapılandırılmış rapor üreten yerel araştırma ekibi."
     ),
-    office_online=office_online,
+    # Pixel Office isteğe bağlı: yalnızca açıkken rozet gösterilir
+    office_online=True if office_online else None,
     office_web_url=PIXEL_OFFICE_WEB_URL,
     model_name=OLLAMA_MODEL,
 )
@@ -223,6 +224,12 @@ if start_clicked and topic.strip():
     stepper_slot.markdown(render_pipeline_stepper(step_states), unsafe_allow_html=True)
     status_box = st.status("Ajan ekibi başlatılıyor...", expanded=True)
 
+    def _warn(message: str) -> None:
+        # Pixel Office isteğe bağlı; kapalıyken uyarı göstermeye gerek yok
+        if not office_online and "Pixel Office" in message:
+            return
+        st.warning(message)
+
     def _on_step(stage: str, state: str, note: str) -> None:
         step_states[stage] = state
         stepper_slot.markdown(
@@ -242,7 +249,7 @@ if start_clicked and topic.strip():
             use_subqueries=use_subqueries,
             max_results=max_sources,
             report_options=options,
-            on_warning=st.warning,
+            on_warning=_warn,
             on_step=_on_step,
             use_critic=use_critic,
         )
@@ -287,10 +294,14 @@ if result is not None:
         focus_note=result.focus_note,
     )
 
-    st.caption(
-        f"{len(result.sources)} kaynağın {result.pages_read} tanesinin tam metni okundu; "
-        "diğerleri yalnızca arama özetiyle kullanıldı."
-    )
+    n_sources, n_read = len(result.sources), result.pages_read
+    if n_sources and n_read >= n_sources:
+        st.caption(f"{n_sources} kaynağın tamamının tam metni okundu.")
+    elif n_sources:
+        st.caption(
+            f"{n_sources} kaynağın {n_read} tanesinin tam metni okundu; "
+            "diğerleri yalnızca arama özetiyle kullanıldı."
+        )
 
     tab_report, tab_sources, tab_viz, tab_traces, tab_raw = st.tabs(
         ["Rapor", "Kaynaklar", "Görsel Analiz", "Ajan Günlüğü", "Ham Markdown"]
@@ -298,7 +309,7 @@ if result is not None:
 
     with tab_report:
         render_review_panel(result.review)
-        with st.container(border=True):
+        with st.container(border=True, key="report_card"):
             st.markdown(result.body)
 
     with tab_sources:
@@ -319,7 +330,7 @@ if result is not None:
         st.code(result.full_markdown, language="markdown")
 
     st.write("")
-    a1, a2, a3, a4 = st.columns([1.1, 1.2, 1.4, 0.9])
+    a1, a2, a4 = st.columns(3)
     with a1:
         st.download_button(
             "PDF İndir",
@@ -336,12 +347,5 @@ if result is not None:
             mime="text/markdown",
             use_container_width=True,
         )
-    with a3:
-        if st.button("outputs/ Klasörüne Kaydet", use_container_width=True):
-            saved_path = save_pdf(result.topic, result.full_markdown, language=result.language)
-            st.session_state["saved_pdf_path"] = str(saved_path)
     with a4:
         st.button("Temizle", use_container_width=True, on_click=_clear_report)
-
-    if "saved_pdf_path" in st.session_state:
-        st.success(f"Kaydedildi: {st.session_state['saved_pdf_path']}")
