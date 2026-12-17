@@ -370,6 +370,10 @@ html, body { background: #060B16; }
 /* üstteki boşluğu daralt (kapatma düğmesi yine görünür) */
 [data-testid="stSidebarHeader"] { height: 2.5rem; min-height: 0; padding-top: .5rem; padding-bottom: 0; }
 [data-testid="stSidebarUserContent"] { padding-top: .25rem; }
+[data-testid="stSidebarUserContent"] h3 { padding-top: 0; }
+[data-testid="stSidebar"] hr { margin: 1rem 0 .5rem 0 !important; }
+/* tarayıcının kendi ince çubuğu yerine aşağıdaki görünür çubuk kullanılsın */
+[data-testid="stSidebarContent"], .stApp * { scrollbar-width: auto !important; scrollbar-color: auto !important; }
 /* kaydırma çubukları macOS'ta da hep görünsün */
 .stApp ::-webkit-scrollbar { width: 8px; height: 8px; }
 .stApp ::-webkit-scrollbar-track { background: transparent; }
